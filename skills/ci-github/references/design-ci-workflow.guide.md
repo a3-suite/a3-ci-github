@@ -44,7 +44,8 @@ CIプリセットの内部段階（`references/ci-preset-contracts.reference.yml
    - PR 時の品質ゲートと、マージ後の統合後検証を分離する。
    - provider の統合イベントは長期運用・保護対象 branch の変更に限定する。
    - merge queue 相当のイベントは merge queue を運用している場合だけ追加する。
-   - 手動実行イベントは手動実行が必要な場合だけ追加する。
+   - 品質ゲートの workflow は手動実行イベントを持たせ、PR を作らずに単独で動作確認できるようにする。
+   - ほかの workflow の手動実行イベントは、手動実行が必要な場合だけ追加する。
    - provider の path filter は workflow 自体の起動有無を制御する。
    - 差分検出スクリプトは workflow 実行後に重い工程をスキップする。
    - required check の起動条件、対象外処理、merge queue 対応は `references/runner-trust-policy.reference.md` に従う。

@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - <protected-branch>
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -32,7 +33,7 @@ jobs:
       jq-version: <optional-jq-version>
       standard-bundle-id: <standard-bundle-id>
       adapter-descriptor: <adapter-descriptor>
-      docs-only-patterns: docs/**,README.md,**/*.md
+      docs-only-patterns: docs/**,*.md
   summary:
     needs: quality
     if: always()
@@ -41,6 +42,6 @@ jobs:
       contents: read
     steps:
       - name: Write workflow summary
-        uses: a3-suite/a3-ci-github/actions/ci-quality-summary@e99fbd876a093e9622b7fb5391764902aeec791f
+        uses: a3-suite/a3-ci-github/actions/ci-quality-summary@d625948c46236687471cbb4b7f51ce96eb16023a
         with:
           summary-json: '{"jobs":[{"unit":"quality","execution":"fixed reusable quality workflow","rawResult":"${{ needs.quality.result }}","applicable":true,"reason":"reusable quality workflow result: ${{ needs.quality.result }}"}]}'

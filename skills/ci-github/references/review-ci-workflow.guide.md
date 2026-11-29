@@ -27,7 +27,7 @@
    - SDD や DSL の存在を CI workflow の実行前提にしない。SDD を採用している project では、CI の契約と実装の適合を SDD の owner と対象範囲を明示して確認する。
 3. CI workflow runtime の依存を確認する。
    - `references/ci-runtime-boundary.reference.md` の禁止事項に反していないか確認する。
-   - `a3-lint` / `a3-suite` / その他 `a3-*` コマンドを workflow step や `.ci/scripts/` から呼んでいないか確認する。
+   - `a3-lint` / その他 `a3-*` コマンドを workflow step や `.ci/scripts/` から呼んでいないか確認する。
    - consumerのGit管理対象、導入・保守時だけの取得、CI実行中の取得を区別する。配布・copy境界は `references/deploy-ci-assets.guide.md` を参照し、各checkout、tool取得、依存準備、handoff取得が選択した到達経路で実際に必要かを入力・利用先と照合する。委譲先で供給済みの資材や未選択経路だけが使う資材を重複取得せず、trust gateやhandoff検証に必要な取得は維持する。
 4. runner trust policy を確認する。
    - `references/runner-trust-policy.reference.md` に従って runner と check 境界、および該当する control が選ばれているか確認する。
@@ -36,6 +36,7 @@
    - 重複実行や高コスト工程の抑止が `references/ci-execution-efficiency-policy.reference.md` の品質不変条件を満たすか確認する。
    - 短命ブランチで不要な統合イベント実行が起きていないか確認する。
    - docs-only や対象範囲のスキップが、workflow 起動条件と実行後判定のどちらで扱われているか確認する。
+   - 品質ゲートの workflow が手動実行イベントを持ち、PR を作らずに単独で動作確認できるか確認する。
    - scope 判定前に依存準備が必要な場合は、dependency lifecycle を抑止し、通常の依存インストールは scope 判定後に置く。
 6. 無料枠消費を確認する。
    - ジョブ分割、並列化、マトリクスが合計実行分数の削減に基づいているか確認する。
