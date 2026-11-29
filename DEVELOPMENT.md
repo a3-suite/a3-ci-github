@@ -108,6 +108,8 @@ CI runtime へ `a3-*` を持ち込まない方針のため、SDD 正本の検証
 A3_SDD_OWNER_SKILL_DISCOVERY_ROOT="$HOME/.agents/skills" a3-sdd sdd check --workspace-root . --format json
 ```
 
+テスト対象の解決には、profile `vitest-5.1.1` を持つ `a3-sdd` と sdd-specs（0.5.0 以降）が必要です。
+
 契約テスト参照は全 test map を同じ Vitest 実収集へ渡して確認します。workspace ルートの Bash または Zsh で実行します。
 
 ```sh
