@@ -639,8 +639,8 @@ const TRIGGERS_BY_ASSET: Record<string, string[]> = {
 };
 
 const TRIGGERS_BY_PRESET: Record<string, string[]> = {
-  'quality-gate': ['pull_request', 'push'],
-  'quality-gate-profiles': ['pull_request', 'push'],
+  'quality-gate': ['pull_request', 'push', 'workflow_dispatch'],
+  'quality-gate-profiles': ['pull_request', 'push', 'workflow_dispatch'],
 };
 
 const validateTrigger = (

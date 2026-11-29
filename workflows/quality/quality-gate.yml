@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - <protected-branch>
+  workflow_dispatch:
 
 permissions:
   contents: read
