@@ -73,6 +73,11 @@ test_maps:
         guarantees:
           - ci-preset-assurance-drift-fails
       - path: runtime/preset/tests/preset-validation-contract.test.mjs
+        symbol: contract.ci-preset-assurance.verification > preset-assurance-contract > preflight requires a manual trigger on every quality caller
+        partition: ci-preset-assurance-applied-preset-drifted
+        guarantees:
+          - ci-preset-assurance-drift-fails
+      - path: runtime/preset/tests/preset-validation-contract.test.mjs
         symbol: contract.ci-preset-assurance.verification > preset-assurance-contract > preflight accepts registered quality trigger extensions and rejects malformed event settings
         partition: ci-preset-assurance-applied-preset-drifted
         guarantees:

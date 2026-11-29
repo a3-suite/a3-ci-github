@@ -587,9 +587,14 @@
 
 ### launcher collision reject
 - 入力: launcher の位置に installer 管理外のエントリが存在する（Unix は任意 target への symlink、Windows は内容不一致の copy、または通常ファイル）。
-- 期待: 上書きせず失敗し、既存エントリを保持する。
+- 期待: 上書きせず失敗し、既存エントリを保持する。launcher のパスと、symlink なら link 先を示す。
 - 残存状態: 既存エントリは変更されず、install state は作成されない（preflight の managed root と lock は cleanup で解放する）。
 - 補足: 標準は Unix symlink / Windows copy を対象とし、Windows shim は project override として標準 fixture の対象外とする。
+
+### launcher command resolution notice
+- 入力: install と no-op の各実行で、PATH 上の同名コマンドが launcher より先に解決される状態、どれにも解決されない状態、launcher に解決される状態。
+- 期待: いずれも成功扱いのまま、先に解決される場合はそのパスと launcher の場所を、解決されない場合は launcher の場所を案内する。launcher に解決される場合と dry-run は案内しない。
+- 残存状態: PATH と、解決先のエントリは変更されない。
 
 ### launcher parent traversal reject
 - 入力: launcher path に空要素、`.`、`..` を含む（例: `~/.local/bin/../../../<binary>`）。

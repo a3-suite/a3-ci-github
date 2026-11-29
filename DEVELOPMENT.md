@@ -108,6 +108,8 @@ CI runtime へ `a3-*` を持ち込まない方針のため、SDD 正本の検証
 A3_SDD_OWNER_SKILL_DISCOVERY_ROOT="$HOME/.agents/skills" a3-sdd sdd check --workspace-root . --format json
 ```
 
+テスト対象の解決には、profile `vitest-5.1.1` を持つ `a3-sdd` と sdd-specs（0.5.0 以降）が必要です。
+
 契約テスト参照は全 test map を同じ Vitest 実収集へ渡して確認します。workspace ルートの Bash または Zsh で実行します。
 
 ```sh
@@ -116,7 +118,7 @@ for test_map in sdd/dsl/specs/contract-core/subjects/*/test-maps.sdd.yml; do
   test_map_args+=(--test-map "$test_map")
 done
 a3-sdd sdd resolve-test-targets --workspace-root . \
-  --resolver-profile vitest-5.0.3 "${test_map_args[@]}" --format json
+  --resolver-profile vitest-5.1.1 "${test_map_args[@]}" --format json
 ```
 
 全対象の `verified` を確認し、`unresolved`、`not-supported`、収集失敗を成功扱いにしません。`sdd check` の構文・参照構造の成功だけではテスト名の実在を保証しません。
@@ -130,7 +132,7 @@ a3-sdd sdd resolve-test-targets --workspace-root . \
 ```sh
 test_map=sdd/dsl/specs/contract-core/subjects/<subject-dir>/test-maps.sdd.yml
 a3-sdd sdd resolve-test-targets --workspace-root . \
-  --resolver-profile vitest-5.0.3 --test-map "$test_map" --format json
+  --resolver-profile vitest-5.1.1 --test-map "$test_map" --format json
 ```
 
 返った `targets[].path` のうち `status` が `verified` のものを `npm test --` へ渡します。`verified` 以外の対象があるときは、成功扱いにしません。所要時間は契約対象ごとに大きく異なり、`repository-action-distribution` のように全体とほぼ同じ時間がかかるものがあります。

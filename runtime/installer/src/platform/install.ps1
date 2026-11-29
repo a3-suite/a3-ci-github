@@ -181,6 +181,18 @@ function Expand-Artifact([string]$ArchivePath, [string]$Destination) {
   # Use the Unicode-aware API for Windows paths, after archive entry validation.
   [IO.Compression.ZipFile]::ExtractToDirectory($ArchivePath, $Destination)
 }
+function Find-PathCommand([string]$Name) {
+  foreach ($entry in ($env:PATH -split ';')) {
+    $directory = $entry.Trim('"')
+    # 相対 entry は実行場所に依存するため解決先とみなさない。
+    if (-not (Test-AbsolutePath $directory)) { continue }
+    foreach ($extension in ($env:PATHEXT -split ';')) {
+      # 文字列連結と File.Exists は、PATH の不正な entry でも例外にしない。
+      $candidate = $directory.TrimEnd([char[]]'\/') + '\' + $Name + $extension
+      if ($extension -and [IO.File]::Exists($candidate)) { return $candidate }
+    }
+  }
+}
 function Invoke-CleanupStep([string]$Label, [scriptblock]$Action) {
   try { & $Action }
   catch {
@@ -203,7 +215,14 @@ try {
   foreach ($path in @($root, $release, $pointer, $runtimeLock, $state)) {
     Assert-NoReparsePointPath $path
   }
-  if ($launcher) { Assert-NoReparsePointPath $launcher }
+  if ($launcher) {
+    Assert-NoReparsePointPath ([IO.Path]::GetDirectoryName($launcher))
+    $launcherLink = Get-Item -LiteralPath $launcher -Force -ErrorAction SilentlyContinue
+    # 標準の Windows launcher は copy のため、launcher 自体の link は管理外とする。
+    if ($launcherLink -and ($launcherLink.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+      throw "launcher path already exists and is not installer-managed: $launcher -> $(@($launcherLink.Target) -join ', ')"
+    }
+  }
   if ($Mode -ne 'dry-run') {
     Ensure-Directory $root
     Ensure-Directory ([IO.Path]::GetDirectoryName($runtimeLock))
@@ -224,7 +243,7 @@ try {
   }
   if ($launcher -and (Test-Path -LiteralPath $launcher)) {
     $launcherItem = Get-Item -LiteralPath $launcher -Force
-    if ($launcherItem.PSIsContainer) { throw 'launcher path must be a file' }
+    if ($launcherItem.PSIsContainer) { throw "launcher path must be a file: $launcher" }
     $oldLauncherBytes = [IO.File]::ReadAllBytes($launcher)
     $launcherExisted = $true
   }
@@ -302,7 +321,7 @@ try {
     }
     elseif ($currentState['launcherPath']) { $launcherOk = $false }
     if ($launcherExisted -and -not $launcherOk) {
-      throw 'launcher path already exists and is not installer-managed'
+      throw "launcher path already exists and is not installer-managed: $launcher"
     }
     if ($currentState['manifestChecksum'] -eq $actualManifest -and
         $currentState['artifactChecksum'] -eq $expectedArtifact -and
@@ -328,7 +347,7 @@ try {
   }
   else {
     if ($null -ne $oldPointer) { throw 'current pointer exists without install state' }
-    if ($launcherExisted) { throw 'launcher path already exists and is not installer-managed' }
+    if ($launcherExisted) { throw "launcher path already exists and is not installer-managed: $launcher" }
     if ($Mode -eq 'upgrade') { throw 'upgrade requires install state' }
     if ($Mode -eq 'repair') { throw 'repair requires install state' }
   }
@@ -457,3 +476,13 @@ if ($Json) { @{ result = $result; releaseVersion = $RELEASE_VERSION } | ConvertT
 elseif ($result -eq 'dry-run') { "verified $RELEASE_VERSION" }
 elseif ($result -eq 'unchanged') { "unchanged $RELEASE_VERSION" }
 else { "installed $RELEASE_VERSION" }
+if ($launcher -and $result -ne 'dry-run') {
+  $name = [IO.Path]::GetFileNameWithoutExtension($launcher)
+  $resolved = Find-PathCommand $name
+  if (-not $resolved) {
+    [Console]::Error.WriteLine("installer notice: $name was not found on PATH; installed launcher is $launcher")
+  }
+  elseif ([IO.Path]::GetFullPath($resolved) -ine $launcher) {
+    [Console]::Error.WriteLine("installer notice: $name on PATH resolves to $resolved; installed launcher is $launcher")
+  }
+}

@@ -78,7 +78,7 @@ runs:
     - name: Set up Python toolchain
       id: python
       if: inputs.language-profile == 'python'
-      uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
       with:
         python-version: ${{ inputs.toolchain-version }}
     - name: Validate resolved toolchain version
@@ -108,7 +108,7 @@ runs:
     - name: Set up uv
       id: uv
       if: inputs.language-profile == 'python'
-      uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
+      uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
       with:
         version: ${{ inputs.uv-version }}
         python-version: ${{ steps.resolve-version.outputs.version }}

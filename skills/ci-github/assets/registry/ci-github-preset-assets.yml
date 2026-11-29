@@ -92,8 +92,8 @@ actionization:
   implementationSource:
     contract: action.yml
     repository: a3-suite/a3-ci-github
-    releaseTag: v0.12.0
-    exactRef: "e99fbd876a093e9622b7fb5391764902aeec791f"
+    releaseTag: v0.13.0
+    exactRef: "d625948c46236687471cbb4b7f51ce96eb16023a"
     runtimeDependencyInCopiedProject: false
   availabilityGate:
     status: available
@@ -333,8 +333,8 @@ providerActions:
   entries:
     - {id: github-actions-checkout, origin: github-official, action: actions/checkout, category: source, purpose: source checkout, pinnedVersion: v7.0.1, commitSha: 3d3c42e5aac5ba805825da76410c181273ba90b1, runtime: node24, runtimeBasis: action.yml}
     - {id: github-actions-setup-node, origin: github-official, action: actions/setup-node, category: language-runtime, purpose: Node.js setup, pinnedVersion: v7.1.0, commitSha: 949feb2413d6458794dcd2491c4babbbce0c15c1, runtime: node24, runtimeBasis: action.yml}
-    - {id: github-actions-setup-python, origin: github-official, action: actions/setup-python, category: language-runtime, purpose: Python setup, pinnedVersion: v7.0.0, commitSha: 5fda3b95a4ea91299a34e894583c3862153e4b97, runtime: node24, runtimeBasis: action.yml}
-    - {id: astral-setup-uv, origin: vendor-official, action: astral-sh/setup-uv, category: package-manager, purpose: uv setup, pinnedVersion: v10.3.0, commitSha: 1c37ad07a6a961277cf70c0d37d6f313000f5884, runtime: node24, runtimeBasis: action.yml}
+    - {id: github-actions-setup-python, origin: github-official, action: actions/setup-python, category: language-runtime, purpose: Python setup, pinnedVersion: v7.1.0, commitSha: 6d4fd22b20465ccc0f7354476588e8df7c9ca0e0, runtime: node24, runtimeBasis: action.yml}
+    - {id: astral-setup-uv, origin: vendor-official, action: astral-sh/setup-uv, category: package-manager, purpose: uv setup, pinnedVersion: v10.4.0, commitSha: 1db35dd8eee11c5894872e0b383ae6c406cf738d, runtime: node24, runtimeBasis: action.yml}
     - {id: github-actions-setup-go, origin: github-official, action: actions/setup-go, category: language-runtime, purpose: Go setup, pinnedVersion: v7.0.0, commitSha: b7ad1dad31e06c5925ef5d2fc7ad053ef454303e, runtime: node24, runtimeBasis: action.yml}
     - {id: github-actions-setup-java, origin: github-official, action: actions/setup-java, category: language-runtime, purpose: Java setup, pinnedVersion: v6.0.1, commitSha: de7274f081f381c8f8158605e0321c36c376e2e6, runtime: node24, runtimeBasis: action.yml}
     - {id: github-actions-cache, origin: github-official, action: actions/cache, category: cache, purpose: dependency and build cache, pinnedVersion: v6.1.0, commitSha: 55cc8345863c7cc4c66a329aec7e433d2d1c52a9, runtime: node24, runtimeBasis: action.yml}

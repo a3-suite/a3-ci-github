@@ -373,6 +373,32 @@ describe("contract.ci-preset-assurance.verification", () => {
     // test_level: e2e
     // integration_id: preset-assurance-contract
     // contract_id: contract.ci-preset-assurance.verification
+    test('preflight requires a manual trigger on every quality caller', () => withFixture((root) => {
+      // Arrange
+      const registry = loadRegistry(createReport());
+      const callers = registry.presets.filter((preset) => ['quality-gate', 'quality-gate-profiles'].includes(preset.id))
+        .flatMap((preset) => [...preset.workflowAssets, ...(preset.optionalWorkflowAssets ?? [])].map((asset) => ({ preset, asset })));
+      const actionByPath = new Map(registry.actionTargets.map((target) => [`${registry.actionRepository}/${target.actionPath}`, target]));
+      const reported = callers.map(({ preset, asset }) => {
+        const canonical = parseYaml(readFileSync(path.join(repositoryRoot, asset.source), 'utf8'), asset.source);
+        mkdirSync(path.dirname(path.join(root, asset.destination)), { recursive: true });
+        // Act
+        return [canonical.on, Object.fromEntries(Object.entries(canonical.on).filter(([event]) => event !== 'workflow_dispatch'))].map((on) => {
+          writeFileSync(path.join(root, asset.destination), JSON.stringify({ ...canonical, on }));
+          const report = createReport();
+          inspectWorkflowAsset({ root, registry, report, parsed: new Map(), actionByPath }, preset, asset, new Set());
+          return report.mismatches.filter((item) => item.message === 'required trigger workflow_dispatch is missing').map((item) => item.path);
+        });
+      });
+      // Assert
+      expect(callers.map(({ asset }) => asset.id).sort()).toStrictEqual(['quality-gate', 'quality-gate-platforms', 'quality-gate-profiles']);
+      expect(reported).toStrictEqual(callers.map(({ asset }) => [[], [`${asset.destination}:on.workflow_dispatch`]]));
+    }));
+
+    // evidence_role: contract
+    // test_level: e2e
+    // integration_id: preset-assurance-contract
+    // contract_id: contract.ci-preset-assurance.verification
     test('preflight accepts registered quality trigger extensions and rejects malformed event settings', () => withFixture((root) => {
       // Arrange
       const registry = loadRegistry(createReport()); const preset = registry.presets.find((p) => p.id === 'quality-gate');

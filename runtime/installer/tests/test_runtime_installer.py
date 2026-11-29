@@ -609,7 +609,10 @@ class RuntimeInstallerTest(unittest.TestCase):
                         env=environment,
                     )
                     self.assertNotEqual(mismatch.returncode, 0)
-                    self.assertIn("not installer-managed", mismatch.stderr)
+                    self.assertIn(
+                        f"not installer-managed: {launcher} -> {release_root}/current/tool\n",
+                        mismatch.stderr,
+                    )
             self.assertTrue(launcher.is_symlink())
             self.assertEqual(os.readlink(launcher), f"{release_root}/current/tool")
             self.assertIn(
@@ -708,9 +711,13 @@ class RuntimeInstallerTest(unittest.TestCase):
         *,
         mode: str = "install",
         smoke: bool = False,
+        search_path: str | None = None,
+        json_output: bool = False,
     ) -> subprocess.CompletedProcess[str]:
         environment = os.environ.copy()
         environment["HOME"] = str(home)
+        if search_path is not None:
+            environment["PATH"] = search_path
         return subprocess.run(
             [
                 "bash",
@@ -724,6 +731,7 @@ class RuntimeInstallerTest(unittest.TestCase):
                 "--artifact",
                 str(artifact),
                 *(["--smoke-help"] if smoke else []),
+                *(["--json"] if json_output else []),
             ],
             capture_output=True,
             text=True,
@@ -1003,6 +1011,70 @@ class RuntimeInstallerTest(unittest.TestCase):
         and platform.machine() == "x86_64",
         "native Unix runtime test requires a supported target",
     )
+    def test_unix_reports_command_resolution_after_install_and_noop(self) -> None:
+        """Report another or missing PATH resolution without failing, never on dry-run."""
+        with _temporary_directory() as temp:
+            root = Path(temp).resolve()
+            home = root / "home"
+            home.mkdir()
+            output, artifact, target = self._per_user_bundle(
+                root, launcher_path="~/.local/bin/example-app"
+            )
+            directory = home / ".local/bin"
+            launcher = directory / "example-app"
+            other = root / "other"
+            other.mkdir()
+            (other / "example-app").write_text("#!/bin/sh\n", encoding="utf-8")
+            (other / "example-app").chmod(0o755)
+            plain = root / "plain"
+            plain.mkdir()
+            (plain / "example-app").write_text("not executable", encoding="utf-8")
+            alias = root / "alias"
+            alias.symlink_to(directory)
+            system = os.environ["PATH"].split(os.pathsep)
+            missing = (
+                "installer notice: example-app was not found on PATH; "
+                f"installed launcher is {launcher}\n"
+            )
+            shadowed = (
+                f"installer notice: example-app on PATH resolves to {other}/example-app; "
+                f"installed launcher is {launcher}\n"
+            )
+            for index, (entries, expected) in enumerate((
+                ([], missing),
+                ([directory], ""),
+                ([f"{directory}/"], ""),
+                ([alias], ""),
+                ([plain, directory], ""),
+                ([directory, other], ""),
+                ([other, directory], shadowed),
+                ([other], shadowed),
+            )):
+                # Each PATH state starts from an empty home so install and no-op both run it.
+                shutil.rmtree(home)
+                home.mkdir()
+                search_path = os.pathsep.join([*map(str, entries), *system])
+                for mode, result, notice in (
+                    ("dry-run", "dry-run", ""),
+                    ("install", "success", expected),
+                    ("install", "unchanged", expected),
+                ):
+                    with self.subTest(case=index, result=result):
+                        completed = self._run_per_user(
+                            home, output, artifact, target, mode=mode,
+                            search_path=search_path, json_output=True,
+                        )
+                        self.assertEqual(completed.returncode, 0, completed.stderr)
+                        self.assertEqual(completed.stderr, notice)
+                        self.assertEqual(json.loads(completed.stdout)["result"], result)
+
+    @unittest.skipUnless(
+        sys.platform == "darwin"
+        and platform.machine() == "arm64"
+        or sys.platform.startswith("linux")
+        and platform.machine() == "x86_64",
+        "native Unix runtime test requires a supported target",
+    )
     def test_unix_rejects_unmanaged_launcher_symlink(self) -> None:
         """Keep an existing non-managed launcher symlink unchanged."""
         with _temporary_directory() as temporary_root:
@@ -1021,7 +1093,10 @@ class RuntimeInstallerTest(unittest.TestCase):
             completed = self._run_per_user(home, output, artifact, target)
 
             self.assertNotEqual(completed.returncode, 0)
-            self.assertIn("not installer-managed", completed.stderr)
+            self.assertIn(
+                f"not installer-managed: {launcher} -> {user_target}\n",
+                completed.stderr,
+            )
             self.assertTrue(launcher.is_symlink())
             self.assertEqual(os.readlink(launcher), str(user_target))
             self.assertEqual(user_target.read_text(encoding="utf-8"), "user data")
@@ -1031,6 +1106,32 @@ class RuntimeInstallerTest(unittest.TestCase):
                 / "state/install.state"
             )
             self.assertFalse(state.exists())
+
+    @unittest.skipUnless(
+        sys.platform == "darwin"
+        and platform.machine() == "arm64"
+        or sys.platform.startswith("linux")
+        and platform.machine() == "x86_64",
+        "native Unix runtime test requires a supported target",
+    )
+    def test_unix_rejects_unmanaged_launcher_file_with_path(self) -> None:
+        """Name an existing regular file at the launcher path and keep it."""
+        with _temporary_directory() as temporary_root:
+            root = Path(temporary_root).resolve()
+            home = root / "home"
+            home.mkdir()
+            output, artifact, target = self._per_user_bundle(
+                root, launcher_path="~/.local/bin/example-app"
+            )
+            launcher = home / ".local/bin/example-app"
+            launcher.parent.mkdir(parents=True)
+            launcher.write_text("user data", encoding="utf-8")
+
+            completed = self._run_per_user(home, output, artifact, target)
+
+            self.assertNotEqual(completed.returncode, 0)
+            self.assertIn(f"not installer-managed: {launcher}\n", completed.stderr)
+            self.assertEqual(launcher.read_text(encoding="utf-8"), "user data")
 
     @unittest.skipUnless(
         sys.platform == "darwin"
@@ -1923,6 +2024,85 @@ class RuntimeInstallerTest(unittest.TestCase):
         sys.platform == "win32",
         "PowerShell runtime test requires Windows",
     )
+    def test_windows_reports_command_resolution_after_install_and_noop(self) -> None:
+        """Report another or missing PATH resolution without failing, never on dry-run."""
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            output, artifact = self._per_user_windows_bundle(root)
+            directory = root / "Programs\\example-vendor\\example-app\\bin"
+            other = root / "other"
+            other.mkdir()
+            (other / "example-app.cmd").write_text("@echo off\n", encoding="utf-8")
+            environment = dict(os.environ, LOCALAPPDATA=str(root))
+            system = environment["PATH"].split(os.pathsep)
+            launcher = directory / "example-app.exe"
+            missing = (
+                "installer notice: example-app was not found on PATH; "
+                f"installed launcher is {launcher}"
+            )
+            shadowed = (
+                "installer notice: example-app on PATH resolves to "
+                f"{other / 'example-app.cmd'}; installed launcher is {launcher}"
+            )
+            for index, (entries, expected) in enumerate((
+                ([], missing),
+                ([directory], None),
+                ([f"{str(directory).upper()}\\"], None),
+                ([directory, other], None),
+                ([other, directory], shadowed),
+                ([other], shadowed),
+            )):
+                # Each PATH state starts without an install so install and no-op both run it.
+                for installed in (root / "example-vendor", root / "Programs"):
+                    if installed.exists():
+                        shutil.rmtree(installed)
+                environment["PATH"] = os.pathsep.join([*map(str, entries), *system])
+                for mode, result, notice in (
+                    ("dry-run", "dry-run", None),
+                    ("install", "success", expected),
+                    ("install", "unchanged", expected),
+                ):
+                    with self.subTest(case=index, result=result):
+                        completed = self._run(
+                            output, "", artifact, mode=mode, env=environment
+                        )
+                        self.assertEqual(completed.returncode, 0, completed.stderr)
+                        if notice is None:
+                            self.assertNotIn("installer notice", completed.stderr)
+                        else:
+                            # PATHEXT decides the reported extension's case.
+                            self.assertIn(notice.lower(), completed.stderr.lower())
+                        self.assertEqual(json.loads(completed.stdout)["result"], result)
+
+    @unittest.skipUnless(
+        sys.platform == "win32",
+        "PowerShell runtime test requires Windows",
+    )
+    def test_windows_rejects_unmanaged_launcher_symlink_with_target(self) -> None:
+        """Name the launcher link and its target, and keep both unchanged."""
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            output, artifact = self._per_user_windows_bundle(root)
+            environment = dict(os.environ, LOCALAPPDATA=str(root))
+            launcher = root / "Programs/example-vendor/example-app/bin/example-app.exe"
+            launcher.parent.mkdir(parents=True)
+            user_target = root / "user-target.exe"
+            user_target.write_bytes(b"user file")
+            launcher.symlink_to(user_target)
+
+            completed = self._run(output, "", artifact, mode="install", env=environment)
+
+            self.assertNotEqual(completed.returncode, 0)
+            self.assertIn("not installer-managed", completed.stderr)
+            self.assertIn("example-app.exe -> ", completed.stderr)
+            self.assertIn("user-target.exe", completed.stderr)
+            self.assertTrue(launcher.is_symlink())
+            self.assertEqual(user_target.read_bytes(), b"user file")
+
+    @unittest.skipUnless(
+        sys.platform == "win32",
+        "PowerShell runtime test requires Windows",
+    )
     def test_windows_rejects_unmanaged_launcher_copy(self) -> None:
         """Keep an existing non-managed launcher copy unchanged."""
         with tempfile.TemporaryDirectory() as temp:
@@ -1938,6 +2118,7 @@ class RuntimeInstallerTest(unittest.TestCase):
 
             self.assertNotEqual(completed.returncode, 0)
             self.assertIn("not installer-managed", completed.stderr)
+            self.assertIn("example-app.exe", completed.stderr)
             self.assertEqual(launcher.read_bytes(), b"user file")
 
     @unittest.skipUnless(

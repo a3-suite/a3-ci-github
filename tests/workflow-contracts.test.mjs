@@ -1,4 +1,5 @@
 import { resolveConfigSnapshot } from '../actions/ci-config-snapshot/src/snapshot.ts';
+import { classifyPaths, createDocsOnlyMatcher } from '../actions/ci-change-scope/src/scope.ts';
 import { existsSync, globSync, readFileSync, mkdirSync, mkdtempSync, writeFileSync, rmSync, renameSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import yaml from 'yaml';
@@ -99,6 +100,25 @@ describe('contract.ci-selective-distribution.publication', () => {
 
 describe("workflow-contracts", () => {
   describe("quality-workflow-contract", () => {
+    // integration_id: quality-workflow-contract
+    test('shipped docs-only patterns keep nested markdown outside the docs tree in quality checks', () => {
+      // Arrange
+      const declared = [
+        yaml.parse(read('actions/ci-change-scope/action.yml')).inputs['docs-only-patterns'].default,
+        yaml.parse(read('.github/workflows/ci-quality.yml')).on.workflow_call.inputs['docs-only-patterns'].default,
+        ...['quality-gate', 'quality-gate-profiles', 'quality-gate-platforms'].map((name) => Object.values(yaml.parse(read(`workflows/quality/${name}.yml`)).jobs).find((job) => job.with?.['docs-only-patterns']).with['docs-only-patterns']),
+        yaml.parse(read('.github/workflows/quality-gate.yml')).jobs['contract-linux'].steps.find((step) => step.id === 'scope').with['docs-only-patterns'],
+      ];
+      // Act
+      const classified = declared.map((patterns) => classifyPaths(['README.md', 'CHANGELOG.md', 'docs/guide/setup.md', 'skills/example/SKILL.md', 'packages/example/README.md'], createDocsOnlyMatcher(patterns.split(','))));
+      // Assert
+      expect(new Set(declared).size).toBe(1);
+      for (const result of classified) expect(result).toStrictEqual({
+        docsFiles: ['README.md', 'CHANGELOG.md', 'docs/guide/setup.md'],
+        otherFiles: ['skills/example/SKILL.md', 'packages/example/README.md'],
+      });
+    });
+
     // contract_id: contract.ci-quality-workflow.execution
     // integration_id: quality-workflow-contract
     test('untrusted and Release builds use no Cargo cache and the trusted cache is saved only by a default-branch push', () => {

@@ -123,6 +123,26 @@ ensure_directory() {
     created_dirs+=("$entry")
   done
 }
+fail_unmanaged_launcher() {
+  local detail=$LAUNCHER_PATH
+  if [[ -L "$LAUNCHER_PATH" ]]; then detail="$detail -> $(readlink "$LAUNCHER_PATH")"; fi
+  fail "launcher path already exists and is not installer-managed: $detail"
+}
+report_command_resolution() {
+  local name=${LAUNCHER_PATH##*/} rest="$PATH:" entry candidate
+  while [[ -n "$rest" ]]; do
+    entry=${rest%%:*}
+    rest=${rest#*:}
+    # 相対 entry は実行場所に依存するため解決先とみなさない。
+    [[ "$entry" == /* ]] || continue
+    candidate="${entry%/}/$name"
+    [[ -f "$candidate" && -x "$candidate" ]] || continue
+    [[ "$candidate" -ef "$LAUNCHER_PATH" ]] ||
+      printf 'installer notice: %s on PATH resolves to %s; installed launcher is %s\n' "$name" "$candidate" "$LAUNCHER_PATH" >&2
+    return 0
+  done
+  printf 'installer notice: %s was not found on PATH; installed launcher is %s\n' "$name" "$LAUNCHER_PATH" >&2
+}
 lock_owned=0 release_placed=0 switched=0 committed=0 old_pointer='' old_state='' old_release='' old_release_dir='' state_tmp='' stage_managed='' result=''
 launcher_set=0 launcher_existed=0 old_launcher=''
 cleanup() {
@@ -175,6 +195,7 @@ cleanup() {
         success) printf 'installed %s\n' "$RELEASE_VERSION" ;;
       esac
     fi
+    if [[ -n "$LAUNCHER_PATH" && "$result" != dry-run ]]; then report_command_resolution; fi
   else printf 'installer failed; rollback status=%s\n' "$status" >&2; fi
   exit "$status"
 }
@@ -241,7 +262,7 @@ if [[ -n "$LAUNCHER_PATH" ]]; then
     old_launcher=$(readlink "$LAUNCHER_PATH") || fail 'cannot read launcher link'
     launcher_existed=1
   elif [[ -e "$LAUNCHER_PATH" ]]; then
-    fail 'launcher path already exists and is not installer-managed'
+    fail_unmanaged_launcher
   fi
 fi
 state_release=''
@@ -274,7 +295,7 @@ if [[ -e "$INSTALL_STATE_PATH" || -L "$INSTALL_STATE_PATH" ]]; then
     launcher_ok=0
   fi
   if [[ "$launcher_existed" == 1 && "$launcher_ok" != 1 ]]; then
-    fail 'launcher path already exists and is not installer-managed'
+    fail_unmanaged_launcher
   fi
   if [[ "$state_manifest" == "$actual_manifest" && "$state_artifact" == "$expected_artifact" && "$state_binary" == "$binary_checksum" && "$state_release" == "$RELEASE_VERSION" && "$old_pointer" == "$RELEASE_PATH" && -f "$RELEASE_PATH/$relative_binary" ]] && [[ "$(sha256_file "$RELEASE_PATH/$relative_binary")" == "$binary_checksum" && "$launcher_ok" == 1 ]]; then
     committed=1
@@ -287,7 +308,7 @@ if [[ -e "$INSTALL_STATE_PATH" || -L "$INSTALL_STATE_PATH" ]]; then
   fi
 else
   [[ -z "$old_pointer" ]] || fail 'current pointer exists without install state'
-  [[ "$launcher_existed" != 1 ]] || fail 'launcher path already exists and is not installer-managed'
+  [[ "$launcher_existed" != 1 ]] || fail_unmanaged_launcher
   [[ "$mode" != upgrade ]] || fail 'upgrade requires install state'
   [[ "$mode" != repair ]] || fail 'repair requires install state'
 fi

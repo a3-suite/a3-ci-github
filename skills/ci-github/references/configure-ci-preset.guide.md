@@ -269,6 +269,17 @@ Release は `tag-preparation + manual-publication` を一つの標準 flow と�
 
 7. `references/validate-ci-preset.guide.md`に従い、配布元のfull commit SHAでlockを生成してからpreflightを実行する。materializerの成功だけではworkflowの設定完了を意味しない。
 
+8. workflowを手動実行して、PRを作らずに動作を確認する。`{workflow-file}`には、配置した品質callerのfile名をそれぞれ指定する。
+
+   ```bash
+   gh workflow run "{workflow-file}" --ref "{branch}"
+   ```
+
+   - 手動実行は、workflow fileがdefault branchに入った後に使える。
+   - 比較元が無いため、docs-onlyの省略をせずに全検査を実行し、変更範囲が未解決である診断を出力する。
+   - trusted CI assetsは、指定したrefのものを使う。
+   - 手動実行のcheckは、PRのrequired checkを満たさない。merge可否は`pull_request`の実行で確認する。
+
 ### 初回導入と platform 後続導入
 
 trusted PR check は標準で base SHA の trusted CI assets を使用する。base に `.ci/ci-assets.lock.json` が無く、対象資産も無い場合に限り、初回導入として same-repo head の資産と trusted project root を使用する。
@@ -366,7 +377,7 @@ workflow初期パラメータへ移す値は、現行templateの設定名と型�
 同じプリセットの旧 entry が複数ある場合は機械的に統合せず、残す canonical workflow と
 trigger variant を owner が決めてから移行する。
 
-## 導入完了条件
+## 導入の完了
 
 - canonical workflow と到達する asset が配置されている。
 - workflow、descriptor、policy、Variables、Secrets の正本が一意である。
