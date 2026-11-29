@@ -14,7 +14,7 @@
 
 ### CI workflow runtime
 - Agent Skills と a3 系 CLI を CI の実行時の前提・依存にしない規則は ci スキルに従う。
-- provider の workflow runtime と project-local CI script から `a3-lint` / `a3-suite` / その他 `a3-*` コマンドを直接実行しない。
+- provider の workflow runtime と project-local CI script から `a3-lint` / その他 `a3-*` コマンドを直接実行しない。
 - a3 系 CLI が必要に見える検証は、標準 Action / reusable workflow を優先し、対象言語の標準ツールで成立するか確認する。project-local script は標準では成立しない project 固有の差分に限定する。
 - 共通資材を導入先へ不要にコピー・Git管理させない。CI 内で固定版・完全性を確認して取得する資材は、Git管理する project 固有sourceと区別する。CI workflow runtime からスキル保管場所を参照しない。
 
@@ -22,7 +22,6 @@
 - CI 結果の解析は workflow provider 外で実施できる。
 - provider adapter は artifact の参照情報を外部解析へ渡し、artifact content の取得方法を共通 CI 契約へ持ち込まない。
 - artifact content は workflow 外で取得済みの入力として扱う。
-- workflow 外でアーティファクトを解析する場合は、a3-suite スキルを参照してよい。
 - workflow 外解析の手順を CI workflow runtime には組み込まない。
 
 ### project が管理する CI 資材の配置

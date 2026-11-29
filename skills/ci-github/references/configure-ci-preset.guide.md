@@ -366,7 +366,7 @@ workflow初期パラメータへ移す値は、現行templateの設定名と型�
 同じプリセットの旧 entry が複数ある場合は機械的に統合せず、残す canonical workflow と
 trigger variant を owner が決めてから移行する。
 
-## 導入完了条件
+## 導入の完了
 
 - canonical workflow と到達する asset が配置されている。
 - workflow、descriptor、policy、Variables、Secrets の正本が一意である。
