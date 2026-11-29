@@ -131,6 +131,8 @@ A3_LINT_BIN="$(command -v a3-lint)" node tests/a3-lint-rule-regression.mjs
 | cargo-audit | 0.22.2 | 2026-06-05 12:38 | ca6d0d4 2026-10-14 | 満たす |
 | cargo-deny | 0.20.2 | 2026-07-09 17:58 | このcommit 2026-10-21 | 満たす |
 
+Vitest の版は、`a3-sdd sdd resolve-test-targets` が使う sdd-specs の resolver profile が対応する版に固定します（指定する profile ID は [DEVELOPMENT.md](../../DEVELOPMENT.md)）。対応する版が増えた時点で再判断します。
+
 ## 追加判断
 
 新しいE2Eは、統合テストでは観測できない公開経路がある場合だけ追加します。追加前に、owner contract、`flow_id`、外部副作用、実行頻度、fixtureの後処理を確定します。
