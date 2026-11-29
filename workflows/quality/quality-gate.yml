@@ -32,7 +32,7 @@ jobs:
       jq-version: <optional-jq-version>
       standard-bundle-id: <standard-bundle-id>
       adapter-descriptor: <adapter-descriptor>
-      docs-only-patterns: docs/**,README.md,**/*.md
+      docs-only-patterns: docs/**,*.md
   summary:
     needs: quality
     if: always()

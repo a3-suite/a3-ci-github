@@ -63,7 +63,7 @@ on:
         description: CI_DOCS_ONLY_PATTERNS
         type: string
         required: false
-        default: docs/**,README.md,**/*.md
+        default: docs/**,*.md
 permissions:
   contents: read
 env:

@@ -23,7 +23,7 @@ inputs:
     description: Previous revision SHA for push events.
   docs-only-patterns:
     required: false
-    default: 'docs/**,README.md,**/*.md'
+    default: 'docs/**,*.md'
     description: Comma-separated documentation-only path patterns.
 outputs:
   status:

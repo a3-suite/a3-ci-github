@@ -258,7 +258,7 @@ jobs:
         with:
           base-sha: ${{ github.event.pull_request.base.sha || github.sha }}
           head-sha: ${{ github.sha }}
-          docs-only-patterns: docs/**,README.md,**/*.md
+          docs-only-patterns: docs/**,*.md
 
       - name: Prepare handoff fixture
         shell: bash

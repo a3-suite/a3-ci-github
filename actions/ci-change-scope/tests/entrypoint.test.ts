@@ -42,7 +42,7 @@ const runBundled = (base: string, files: string[] = [], outputWritable = true, h
   env['INPUT_EVENT-NAME'] = '';
   env['INPUT_PR-BASE-SHA'] = '';
   env['INPUT_BEFORE-SHA'] = '';
-  env['INPUT_DOCS-ONLY-PATTERNS'] = 'docs/**,README.md,**/*.md';
+  env['INPUT_DOCS-ONLY-PATTERNS'] = 'docs/**,*.md';
   const result = spawnSync(process.execPath, [...entrypointArgs], { cwd: tempRoot, env, encoding: 'utf8' });
   return { output, result, tempRoot, head, comparison };
 };

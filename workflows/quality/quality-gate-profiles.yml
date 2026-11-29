@@ -35,7 +35,7 @@ jobs:
       jq-version: ${{ matrix.jq-version }}
       standard-bundle-id: ${{ matrix.standard-bundle-id }}
       adapter-descriptor: ${{ matrix.adapter-descriptor }}
-      docs-only-patterns: docs/**,README.md,**/*.md
+      docs-only-patterns: docs/**,*.md
 
   profiles-summary:
     name: quality-gate-profiles / summary
