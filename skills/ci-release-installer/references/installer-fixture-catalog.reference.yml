@@ -478,6 +478,10 @@ fixtureIds:
     expectedOutcome: reject
     coverageRole: detects-violation
     primaryInvariant: placement-profile-boundary
+  - id: launcher command resolution notice
+    expectedOutcome: success
+    coverageRole: confirms
+    primaryInvariant: placement-profile-boundary
   - id: launcher collision reject
     expectedOutcome: reject
     coverageRole: detects-violation

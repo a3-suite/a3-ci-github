@@ -319,6 +319,7 @@ coverage:
       - system-wide profile selected
       - launcher outside managed root
       - system-wide launcher accept
+      - launcher command resolution notice
     violationFixtures:
       - launcher base reject
       - launcher collision reject

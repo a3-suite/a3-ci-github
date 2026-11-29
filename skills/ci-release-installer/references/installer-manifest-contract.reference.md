@@ -66,7 +66,13 @@
 
 - managed root 配下は `releases/<version>`、`current`、`install.lock`、`state/install-state.json` を基本構造とする。
 - launcher は managed root 外に置いてよい。配置を許可する base は「launcher 安全不変条件」を正本とする。
-- PATH 登録は自動変更しない。実行後に PATH 上の所在を確認し、見つからない場合は利用者へ案内する。自動登録は project override とする。
+- PATH 登録は自動変更しない。自動登録は project override とする。
+- launcher がある場合は、成功時と no-op 時に、launcher と同じコマンド名が実行時の PATH でどれに解決されるかを確認する。dry-run は対象外とする。
+  - launcher 以外が先に解決される場合はそのパスと launcher の場所を、解決されない場合は launcher の場所を案内する。
+  - 解決には PATH の絶対パスの entry だけを使う。空、相対、`~` のままの entry は、実行場所や shell で解決先が変わるため対象にしない。
+  - Unix は launcher と同じ実体を指す解決先を launcher とみなし、Windows はパスの一致で判定する。
+  - 利用者が意図した状態の場合もあるため、案内は成功扱いを変えず、エラーと読めない表現にする。
+  - 解決先の導入元の判定、削除、置き換えは行わない。
 - managed root は `<base>/<app...>` の深さを持つアプリ固有ディレクトリに限定し、filesystem root、Windows drive root、ホームディレクトリそのもの（`/home/<user>`、`/Users/<user>` など）、OS 予約領域（`/etc`、`/usr`、`/var`、`/System`、`<drive>:\Windows` など）を拒否する。
 - Windows では drive root と UNC share root 自体を拒否し、`<drive>\<base>\<app...>` または `\\<server>\<share>\<app...>` の深さを要求する。
 - OS 予約領域配下の許可例外は `/usr/local/<app>`、`/var/lib/<app>`、`/var/opt/<app>`、`/Library/Application Support/<app>`、fixture / test で使う一時領域（`/tmp/<app>`、`/private/tmp/<app>`、`/var/tmp/<app>`、`/private/var/tmp/<app>`、`/var/folders/<...>`、`/private/var/folders/<...>`）に限定し、これらの base 自体は拒否する。
@@ -82,6 +88,7 @@
     - Unix: 既存 launcher が symlink で、link 先が `current` 配下の対象 binary（`<current-pointer>/<relative-binary>`）と一致する。
     - Windows: 既存 launcher の内容 checksum が install state の `binaryChecksum` と一致する（copy モード）。
 - 管理外 launcher を検出した場合、installer は launcher を変更せず、release、handoff state、activation state、install state を作成・更新しない。preflight で作成した managed root 内の lock は cleanup で解放する。
+- 管理外 launcher で中止する場合は、launcher のパスと、symlink なら link 先を示す。解消は利用者が行う。
 - 標準の launcher は Unix は symlink（`current` 配下のバイナリを指す）、Windows は copy とする。Windows の shim は標準では扱わず、使う project は launcher 用 checksum を install state に追加する project override として共通 manifest の外側で扱う。
 
 ## validation policy
