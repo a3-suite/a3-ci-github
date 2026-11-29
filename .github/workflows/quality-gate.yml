@@ -41,7 +41,7 @@ jobs:
       - name: Set up verification Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
-          node-version: '24.22.1'
+          node-version: '24.22.3'
 
       - name: Install maintenance test dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
@@ -459,7 +459,7 @@ jobs:
       - name: Set up verification Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
-          node-version: '24.22.1'
+          node-version: '24.22.3'
       - name: Install maintenance test dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Test contract-subject coverage reporter
@@ -500,7 +500,7 @@ jobs:
       - name: Set up verification Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
-          node-version: '24.22.1'
+          node-version: '24.22.3'
 
       - name: Install maintenance test dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
@@ -533,7 +533,7 @@ jobs:
       - name: Set up installer boundary test Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
-          node-version: '24.22.1'
+          node-version: '24.22.3'
 
       - name: Install maintenance test dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
@@ -620,7 +620,7 @@ jobs:
       - name: Set up installer boundary test Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
-          node-version: '24.22.1'
+          node-version: '24.22.3'
 
       - name: Install maintenance test dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
@@ -676,7 +676,7 @@ jobs:
       - name: Set up installer transport Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
-          node-version: '24.22.1'
+          node-version: '24.22.3'
 
       - name: Install maintenance test dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
@@ -746,7 +746,7 @@ jobs:
       - name: Set up verification Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
-          node-version: '24.22.1'
+          node-version: '24.22.3'
       - name: Verify same-job token draft visibility
         env:
           GITHUB_TOKEN: ${{ github.token }}
