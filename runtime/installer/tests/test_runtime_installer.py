@@ -1736,7 +1736,60 @@ class RuntimeInstallerTest(unittest.TestCase):
                     self.assertNotEqual(completed.returncode, 0)
                     self.assertEqual(completed.stdout, "")
                     self.assertIn("rollback status=2", completed.stderr)
-                    self.assertIn("rollback failed (lock)", completed.stderr)
+                    self.assertIn("cleanup failed (lock)", completed.stderr)
+                    self.assertNotIn("rollback failed", completed.stderr)
+
+    @unittest.skipUnless(
+        sys.platform == "darwin"
+        and platform.machine() == "arm64"
+        or sys.platform.startswith("linux")
+        and platform.machine() == "x86_64",
+        "native Unix runtime test requires a supported target",
+    )
+    def test_unix_previous_release_directory_cleanup_failure_is_not_rollback(self) -> None:
+        """Report the unused previous-release directory as a cleanup failure."""
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            managed = root / "managed"
+            bundle_root = root / "bundle"
+            bundle_root.mkdir()
+            artifact = self._artifact(bundle_root)
+            bundle, checksum, _ = self._bundle(
+                bundle_root, artifact, managed_root=managed
+            )
+            installed = self._run(bundle, checksum, artifact, mode="install")
+            self.assertEqual(installed.returncode, 0, installed.stderr)
+            release_binary = managed / "releases/1.0.0/tool"
+            release_binary.write_bytes(b"damaged")
+            fake_bin = root / "fake-bin"
+            fake_bin.mkdir()
+            # Staging fails after the previous-release directory is created and before the release moves.
+            fake_tar = fake_bin / "tar"
+            fake_tar.write_text(
+                "#!/bin/sh\n"
+                'for argument do case $argument in *.staging.*) exit 1 ;; esac; done\n'
+                f'exec {shutil.which("tar")} "$@"\n',
+                encoding="utf-8",
+            )
+            fake_tar.chmod(0o755)
+            fake_rmdir = fake_bin / "rmdir"
+            fake_rmdir.write_text(
+                "#!/bin/sh\n"
+                'case "$1" in *.previous-release.*) exit 1 ;; esac\n'
+                'exec /bin/rmdir "$@"\n',
+                encoding="utf-8",
+            )
+            fake_rmdir.chmod(0o755)
+            env = dict(os.environ, PATH=f"{fake_bin}:{os.environ['PATH']}")
+
+            failed = self._run(bundle, checksum, artifact, mode="repair", env=env)
+
+            self.assertEqual(failed.returncode, 2, failed.stderr)
+            self.assertEqual(failed.stdout, "")
+            self.assertIn("staging failed", failed.stderr)
+            self.assertIn("cleanup failed (previous release cleanup)", failed.stderr)
+            self.assertNotIn("rollback failed", failed.stderr)
+            self.assertEqual(release_binary.read_bytes(), b"damaged")
 
     @unittest.skipUnless(
         sys.platform == "darwin"

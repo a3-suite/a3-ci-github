@@ -193,13 +193,15 @@ function Find-PathCommand([string]$Name) {
     }
   }
 }
-function Invoke-CleanupStep([string]$Label, [scriptblock]$Action) {
+# 変更前へ戻せなかった対象は rollback、成否に影響しない後始末の対象は cleanup として区別する。
+function Invoke-CleanupStep([string]$Label, [scriptblock]$Action, [string]$Kind = 'cleanup') {
   try { & $Action }
   catch {
-    [Console]::Error.WriteLine("rollback failed ($Label): $($_.Exception.Message)")
+    [Console]::Error.WriteLine("$Kind failed ($Label): $($_.Exception.Message)")
     $script:exitCode = 2
   }
 }
+function Invoke-RollbackStep([string]$Label, [scriptblock]$Action) { Invoke-CleanupStep $Label $Action 'rollback' }
 function Assert-NoReparsePointPath([string]$Path) {
   $current = [IO.Path]::GetPathRoot($Path)
   $relative = $Path.Substring($current.Length)
@@ -426,16 +428,16 @@ catch {
 }
 finally {
   if ($switched -and -not $committed) {
-    Invoke-CleanupStep 'pointer' {
+    Invoke-RollbackStep 'pointer' {
       if ($null -ne $oldPointer) { [IO.File]::WriteAllText($pointer, $oldPointer, [Text.UTF8Encoding]::new($false)) }
       elseif (Test-Path -LiteralPath $pointer) { [IO.File]::Delete($pointer) }
     }
-    Invoke-CleanupStep 'state' {
+    Invoke-RollbackStep 'state' {
       if ($null -ne $oldState) { [IO.File]::WriteAllBytes($state, $oldState) }
       elseif (Test-Path -LiteralPath $state) { [IO.File]::Delete($state) }
     }
     if ($launcherSet) {
-      Invoke-CleanupStep 'launcher' {
+      Invoke-RollbackStep 'launcher' {
         # 配置後に第三者が置き換えた launcher は戻さず、復元できなかったことを示す。
         $placedLauncher = Get-Item -LiteralPath $launcher -Force -ErrorAction SilentlyContinue
         if ($placedLauncher -and ($placedLauncher.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
@@ -454,7 +456,7 @@ finally {
     }
   }
   if ($releasePlaced -and -not $committed -and (Test-Path -LiteralPath $release)) {
-    Invoke-CleanupStep 'new release' { [IO.Directory]::Delete($release, $true) }
+    Invoke-RollbackStep 'new release' { [IO.Directory]::Delete($release, $true) }
   }
   if ($nextPointer -and (Test-Path -LiteralPath $nextPointer)) {
     Invoke-CleanupStep 'temporary pointer' { [IO.File]::Delete($nextPointer) }
@@ -473,7 +475,7 @@ finally {
       Invoke-CleanupStep 'previous release cleanup' { [IO.Directory]::Delete($oldRelease, $true) }
     }
     else {
-      Invoke-CleanupStep 'previous release restore' { [IO.Directory]::Move($oldRelease, $release) }
+      Invoke-RollbackStep 'previous release restore' { [IO.Directory]::Move($oldRelease, $release) }
     }
   }
   if ($lockOwned) {

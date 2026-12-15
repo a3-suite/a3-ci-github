@@ -156,37 +156,42 @@ read_launcher_link() {
 launcher_is_managed_link() {
   read_launcher_link && [[ "$launcher_link" == "$CURRENT_POINTER/$relative_binary" ]]
 }
-# cleanup の local status を更新し、失敗した復元・後始末の対象を operator へ示す。
-cleanup_failed() {
+# cleanup の local status を更新し、失敗した対象を operator へ示す。
+# 変更前へ戻せなかった対象は rollback、成否に影響しない後始末の対象は cleanup として区別する。
+rollback_failed() {
   status=2
   printf 'rollback failed (%s)\n' "$1" >&2
+}
+cleanup_failed() {
+  status=2
+  printf 'cleanup failed (%s)\n' "$1" >&2
 }
 cleanup() {
   local status=$?
   trap - EXIT
   if ((switched == 1 && committed == 0)); then
     if [[ -n "$old_pointer" ]]; then
-      ln -s "$old_pointer" "$work/restore-pointer" || cleanup_failed pointer
+      ln -s "$old_pointer" "$work/restore-pointer" || rollback_failed pointer
       case "$(uname -s)" in
-        Linux) mv -fT "$work/restore-pointer" "$CURRENT_POINTER" || cleanup_failed pointer ;;
-        Darwin) mv -fh "$work/restore-pointer" "$CURRENT_POINTER" || cleanup_failed pointer ;;
+        Linux) mv -fT "$work/restore-pointer" "$CURRENT_POINTER" || rollback_failed pointer ;;
+        Darwin) mv -fh "$work/restore-pointer" "$CURRENT_POINTER" || rollback_failed pointer ;;
       esac
-    else rm -f "$CURRENT_POINTER" || cleanup_failed pointer; fi
-    if [[ -n "$old_state" ]]; then cp "$old_state" "$INSTALL_STATE_PATH" || cleanup_failed state
-    else rm -f "$INSTALL_STATE_PATH" || cleanup_failed state; fi
+    else rm -f "$CURRENT_POINTER" || rollback_failed pointer; fi
+    if [[ -n "$old_state" ]]; then cp "$old_state" "$INSTALL_STATE_PATH" || rollback_failed state
+    else rm -f "$INSTALL_STATE_PATH" || rollback_failed state; fi
     # 配置後に第三者が置き換えた launcher は戻さず、復元できなかったことを示す。
     if ((launcher_set == 1)); then
       if launcher_is_managed_link; then
-        rm -f "$LAUNCHER_PATH" || cleanup_failed launcher
-      else cleanup_failed launcher; fi
+        rm -f "$LAUNCHER_PATH" || rollback_failed launcher
+      else rollback_failed launcher; fi
     fi
   fi
-  if ((release_placed == 1 && committed == 0)); then rm -rf "$RELEASE_PATH" || cleanup_failed "new release"; fi
+  if ((release_placed == 1 && committed == 0)); then rm -rf "$RELEASE_PATH" || rollback_failed "new release"; fi
   if [[ -n "$old_release_dir" && -d "$old_release_dir" ]]; then
     if ((committed == 1)); then rm -rf "$old_release_dir" || cleanup_failed "previous release cleanup"
     else
-      if [[ -d "$old_release" ]]; then mv "$old_release" "$RELEASE_PATH" || cleanup_failed "previous release restore"; fi
-      if [[ ! -e "$old_release" ]]; then rmdir "$old_release_dir" || cleanup_failed "previous release restore"; fi
+      if [[ -d "$old_release" ]]; then mv "$old_release" "$RELEASE_PATH" || rollback_failed "previous release restore"; fi
+      if [[ ! -e "$old_release" ]]; then rmdir "$old_release_dir" || cleanup_failed "previous release cleanup"; fi
     fi
   fi
   if ((lock_owned == 1)); then rmdir "$runtime_lock" || cleanup_failed lock; fi
