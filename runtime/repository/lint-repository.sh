@@ -39,9 +39,9 @@ lint_profile() {
     console.log("ok: " + report.checked_targets + " repository lint targets");
   ' "$expected_targets"
 }
-lint_profile 5 .github/workflows/ci-quality.yml .github/workflows/ci-quality-platforms.yml \
+lint_profile 6 .github/workflows/ci-quality.yml .github/workflows/ci-quality-platforms.yml \
   .github/workflows/ci-package-preparation.yml .github/workflows/ci-release-publication.yml \
-  .github/workflows/ci-package-publication.yml --config a3-lint.repository.yaml \
+  .github/workflows/ci-asset-release-publication.yml .github/workflows/ci-package-publication.yml --config a3-lint.repository.yaml \
   --lang yaml --framework any --only-rule-set provider-workflows --no-cache
 lint_profile 2 .github/workflows/quality-gate.yml .github/workflows/release.yml \
   --config a3-lint.repository.yaml --lang yaml --framework any --only-rule-set repository-workflows --no-cache

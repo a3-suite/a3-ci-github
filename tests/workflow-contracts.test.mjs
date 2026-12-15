@@ -1440,6 +1440,37 @@ describe("workflow-contracts", () => {
 
     // integration_id: repository-quality-delivery-regression
     // evidence_role: supplemental
+    test('provider callees connect every job runner only through approved inputs', () => {
+      // Arrange
+      const assertProviderRunners = (name, document) => {
+        for (const [jobId, job] of Object.entries(document.jobs)) {
+          const matrixJob = (name === 'ci-quality-platforms' && jobId === 'platform')
+            || (name === 'ci-release-publication' && jobId === 'build');
+          const expected = matrixJob ? '${{ matrix.runner }}' : '${{ inputs.runner }}';
+          expect(job['runs-on']).toBe(expected);
+          if (expected === '${{ inputs.runner }}') {
+            expect(document.on.workflow_call.inputs.runner.type).toBe('string');
+            expect(document.on.workflow_call.inputs.runner.required).toBe(true);
+          }
+        }
+      };
+      for (const name of ['ci-quality', 'ci-quality-platforms', 'ci-package-preparation', 'ci-release-publication', 'ci-asset-release-publication', 'ci-package-publication']) {
+        const document = yaml.parse(read(`.github/workflows/${name}.yml`));
+        // Act / Assert
+        assertProviderRunners(name, document);
+        for (const selector of ['${{ github.event.pull_request.head.ref }}', '${{ inputs.other }}']) {
+          const copy = structuredClone(document);
+          Object.values(copy.jobs)[0]['runs-on'] = selector;
+          expect(() => assertProviderRunners(name, copy)).toThrow();
+        }
+        const addedJob = structuredClone(document);
+        addedJob.jobs.injected = { 'runs-on': '${{ github.head_ref }}', steps: [] };
+        expect(() => assertProviderRunners(name, addedJob)).toThrow();
+      }
+    });
+
+    // integration_id: repository-quality-delivery-regression
+    // evidence_role: supplemental
     test('provider reference gate rejects first-party binding drift', () => {
       // Arrange
       const binding = { repository: 'a3-suite/a3-ci-github', exactRef: actionRef };

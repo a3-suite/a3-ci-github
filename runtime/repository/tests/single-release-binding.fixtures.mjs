@@ -42,7 +42,7 @@ beforeAll(() => {
   write(registryPath, yaml.stringify(registry)); write('VERSION', '0.2.10\n'); write('runtime/payload.mjs', 'export const payload = 1;\n');
   write('runtime/github-toolchain/verify-github-toolchain.sh', readFileSync(path.join(root, 'runtime/github-toolchain/verify-github-toolchain.sh')));
   write('actions/ci-quality-adapter/scripts/composite.sh', '#!/bin/sh\nexit 0\n');
-  for (const name of ['ci-quality', 'ci-quality-platforms', 'ci-package-preparation', 'ci-release-publication', 'ci-package-publication']) write(`.github/workflows/${name}.yml`, yaml.stringify({ jobs: { checked: { steps } } }));
+  for (const name of ['ci-quality', 'ci-quality-platforms', 'ci-package-preparation', 'ci-release-publication', 'ci-asset-release-publication', 'ci-package-publication']) write(`.github/workflows/${name}.yml`, yaml.stringify({ jobs: { checked: { steps } } }));
   git('add', '.'); git('commit', '-m', 'base');
   write('VERSION', '0.2.11\n'); git('add', '.'); git('commit', '-m', 'implementation');
   implementation = git('rev-parse', 'HEAD');

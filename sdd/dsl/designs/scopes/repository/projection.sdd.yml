@@ -14,6 +14,8 @@ mappings:
   - component_id: workflow-sources
     element_id: release-publication-reusable-workflow
   - component_id: workflow-sources
+    element_id: asset-release-publication-reusable-workflow
+  - component_id: workflow-sources
     element_id: package-publication-reusable-workflow
   - component_id: runtime-implementations
     element_id: runtime-root

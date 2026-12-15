@@ -541,30 +541,6 @@ describe("workflow-contracts", () => {
         expect(profile(id).include).not.toContain('**/ci_github_workflow_no_long_inline_script.lua');
       }
       expect(profile('repository-workflows').include).toContain('**/ci_github_workflow_no_untrusted_runner_selector.lua');
-      const assertProviderRunners = (name, document) => {
-        for (const [jobId, job] of Object.entries(document.jobs)) {
-          const matrixJob = (name === 'ci-quality-platforms' && jobId === 'platform')
-            || (name === 'ci-release-publication' && jobId === 'build');
-          const expected = matrixJob ? '${{ matrix.runner }}' : '${{ inputs.runner }}';
-          expect(job['runs-on']).toBe(expected);
-          if (expected === '${{ inputs.runner }}') {
-            expect(document.on.workflow_call.inputs.runner.type).toBe('string');
-            expect(document.on.workflow_call.inputs.runner.required).toBe(true);
-          }
-        }
-      };
-      for (const name of ['ci-quality', 'ci-quality-platforms', 'ci-package-preparation', 'ci-release-publication', 'ci-package-publication']) {
-        const document = yaml.parse(read(`.github/workflows/${name}.yml`));
-        assertProviderRunners(name, document);
-        for (const selector of ['${{ github.event.pull_request.head.ref }}', '${{ inputs.other }}']) {
-          const copy = structuredClone(document);
-          Object.values(copy.jobs)[0]['runs-on'] = selector;
-          expect(() => assertProviderRunners(name, copy)).toThrow();
-        }
-        const addedJob = structuredClone(document);
-        addedJob.jobs.injected = { 'runs-on': '${{ github.head_ref }}', steps: [] };
-        expect(() => assertProviderRunners(name, addedJob)).toThrow();
-      }
       const generation = yaml.parse(read('.github/workflows/release.yml')).jobs['prepare-distribution'].steps
         .find((step) => step.name === 'Generate selective distribution Release assets');
       expect(generation.env).toEqual({ DISTRIBUTION_SOURCE_SHA: '${{ steps.release-identity.outputs.source_sha }}', DISTRIBUTION_RELEASE_TAG: '${{ inputs.release-tag }}' });
@@ -639,7 +615,7 @@ describe("workflow-contracts", () => {
         const binary = path.join(failureRoot, 'fake-lint');
         const calls = path.join(failureRoot, 'calls');
         writeFileSync(binary, `#!${process.execPath}\nimport { appendFileSync } from 'node:fs';\nappendFileSync(process.env.LINT_CALLS, process.argv.slice(2).join(' ') + '\\n');\nif (process.argv[2] === '--version') console.log(process.env.LINT_VERSION ?? 'a3-lint 0.8.0');\nelse console.log(process.env.LINT_REPORT);\nprocess.exitCode = Number(process.argv[2] === '--version' ? process.env.LINT_VERSION_EXIT ?? 0 : process.env.LINT_LINT_EXIT ?? 0);\n`, { mode: 0o755 });
-        const report = { checked_targets: 5, diagnostics: [], runtime_errors: [], trace: { execution: [{ kind: 'rule_executed' }] } };
+        const report = { checked_targets: 6, diagnostics: [], runtime_errors: [], trace: { execution: [{ kind: 'rule_executed' }] } };
         const cases = [
           { LINT_LINT_EXIT: '1' },
           { LINT_REPORT: '{' },
@@ -655,7 +631,9 @@ describe("workflow-contracts", () => {
             env: { ...process.env, A3_LINT_BIN: binary, LINT_CALLS: calls, LINT_REPORT: JSON.stringify(report), ...environment }, timeout: spawnTimeoutMs });
           expect(result.error).toBeUndefined();
           expect(result.status).not.toBe(0);
-          expect(readFileSync(calls, 'utf8').trim().split('\n').length, JSON.stringify(environment) + readFileSync(calls, 'utf8')).toBeLessThanOrEqual(2);
+          const invoked = readFileSync(calls, 'utf8').split('\n').filter(Boolean);
+          expect(invoked, JSON.stringify(environment)).toHaveLength(environment.A3_LINT_BIN ? 0 : 1);
+          for (const call of invoked) expect(call).toContain('--only-rule-set provider-workflows');
           expect(result.stdout).not.toContain('a3-lint fixture groups passed');
           expect(readFileSync(calls, 'utf8')).not.toContain('--version');
         }
@@ -668,7 +646,7 @@ describe("workflow-contracts", () => {
         mkdirSync(path.join(fixture, path.dirname(registryPath)), { recursive: true });
         writeFileSync(path.join(fixture, registryPath), read(registryPath));
         mkdirSync(path.join(fixture, '.github/workflows'), { recursive: true });
-        const callees = ['ci-quality', 'ci-quality-platforms', 'ci-package-preparation', 'ci-release-publication', 'ci-package-publication'];
+        const callees = ['ci-quality', 'ci-quality-platforms', 'ci-package-preparation', 'ci-release-publication', 'ci-asset-release-publication', 'ci-package-publication'];
         for (const name of callees) writeFileSync(path.join(fixture, `.github/workflows/${name}.yml`), workflow(`actions/checkout@${sha}`));
         git('add', '.');
         writeFileSync(path.join(fixture, '.github/workflows/ci-quality.yml'), workflow('actions/checkout@<commit-sha>'));

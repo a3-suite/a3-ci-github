@@ -99,6 +99,13 @@ elements:
     area_kinds: [implementation]
     source_control: managed
     placement_purpose: consumer caller が固定参照する Release 公開 workflow を所有し、owner 設定と固有 adapter は consumer に保持する
+  - element_id: asset-release-publication-reusable-workflow
+    element_kind: file
+    path: .github/workflows/ci-asset-release-publication.yml
+    primary_area_kind: implementation
+    area_kinds: [implementation]
+    source_control: managed
+    placement_purpose: consumer caller が固定参照する、platform build を伴わない成果物 Release 公開 workflow を所有し、owner 設定と固有 adapter は consumer に保持する
   - element_id: package-publication-reusable-workflow
     element_kind: file
     path: .github/workflows/ci-package-publication.yml

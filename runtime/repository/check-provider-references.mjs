@@ -63,7 +63,7 @@ export function repositorySnapshot(root, staged = false) {
     });
   })();
   const providerTargets = paths.filter((relative) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(relative) || /^actions\/[^/]+\/action\.ya?ml$/.test(relative));
-  for (const name of ['ci-quality', 'ci-quality-platforms', 'ci-package-preparation', 'ci-release-publication', 'ci-package-publication']) {
+  for (const name of ['ci-quality', 'ci-quality-platforms', 'ci-package-preparation', 'ci-release-publication', 'ci-asset-release-publication', 'ci-package-publication']) {
     if (!providerTargets.includes(`.github/workflows/${name}.yml`)) throw new DiagnosticError(`provider-callee-missing: Missing provider callee: ${name}`, { diagnostics: { field: 'provider-callee', expected: name, observed: 'missing' } });
   }
   const registry = parseDocument(read(registryPath));
