@@ -385,9 +385,20 @@ try {
       Assert-NoReparsePointPath $launcher
       $nextLauncher = Join-Path ([IO.Path]::GetDirectoryName($launcher)) ('.launcher-' + [Guid]::NewGuid().ToString('N') + '.tmp')
       [IO.File]::Copy((Join-Path $release $relativeBinary), $nextLauncher, $true)
-      $launcherSet = $true
-      if ($launcherExisted) { [IO.File]::Replace($nextLauncher, $launcher, [NullString]::Value) }
-      else { [IO.File]::Move($nextLauncher, $launcher) }
+      # preflight 後に置かれた管理外 launcher を rollback で消さないよう、配置の成否で記録する。
+      if ($launcherExisted) {
+        if ((Get-FileHash -LiteralPath $launcher -Algorithm SHA256).Hash -ne $currentState['binaryChecksum']) {
+          throw "launcher path already exists and is not installer-managed: $launcher"
+        }
+        # Replace が途中で失敗しても旧 launcher を書き戻せるよう、先に記録する。
+        $launcherSet = $true
+        [IO.File]::Replace($nextLauncher, $launcher, [NullString]::Value)
+      }
+      else {
+        # Move は既存 file があれば失敗し、競合した file を置き換えない。
+        [IO.File]::Move($nextLauncher, $launcher)
+        $launcherSet = $true
+      }
     }
     $nextState = Join-Path ([IO.Path]::GetDirectoryName($state)) ('.install-state-' + [Guid]::NewGuid().ToString('N') + '.tmp')
     $lines = @(
@@ -425,6 +436,18 @@ finally {
     }
     if ($launcherSet) {
       Invoke-CleanupStep 'launcher' {
+        # 配置後に第三者が置き換えた launcher は戻さず、復元できなかったことを示す。
+        $placedLauncher = Get-Item -LiteralPath $launcher -Force -ErrorAction SilentlyContinue
+        if ($placedLauncher -and ($placedLauncher.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+          throw "launcher changed after placement and was left unchanged: $launcher"
+        }
+        if (Test-Path -LiteralPath $launcher -PathType Leaf) {
+          $currentLauncher = (Get-FileHash -LiteralPath $launcher -Algorithm SHA256).Hash
+          if ($currentLauncher -ne $binaryChecksum -and
+              -not ($launcherExisted -and $currentLauncher -eq $currentState['binaryChecksum'])) {
+            throw "launcher changed after placement and was left unchanged: $launcher"
+          }
+        }
         if ($launcherExisted) { [IO.File]::WriteAllBytes($launcher, $oldLauncherBytes) }
         elseif (Test-Path -LiteralPath $launcher) { [IO.File]::Delete($launcher) }
       }

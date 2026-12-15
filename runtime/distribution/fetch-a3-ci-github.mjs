@@ -957,6 +957,23 @@ export const applyDistributionPlan = ({ projectRoot, planPath, approvalDigest, b
         state: 'pending',
       });
     }
+    // 承認した plan の destination が apply 中に第三者へ変更されていないことを、書き込みごとと成功記録の前に確認する。
+    // reuse は書き込まないため transaction に入らず plan の digest、書き込み済みは生成 digest と照合する。
+    const recheckSettledDestinations = () => {
+      const settled = [
+        ...plan.actions.filter((entry) => entry.action === 'reuse')
+          .map((entry) => ({ destination: entry.destination, sha256: entry.destinationSha256 })),
+        ...transaction.actions.filter((entry) => entry.state === 'applied')
+          .map((entry) => ({ destination: entry.destination, sha256: entry.afterSha256 })),
+      ];
+      for (const entry of settled) {
+        const destination = inside(projectRoot, entry.destination);
+        assertResolvedInside(projectRoot, destination, `distribution-destination-outside-root:${entry.destination}`);
+        if (digestIfFile(destination) !== entry.sha256) {
+          throw new DistributionError(`distribution-plan-input-changed:${entry.destination}`);
+        }
+      }
+    };
     stage = 'destination-backup';
     for (const entry of transaction.actions) {
       if (entry.beforeSha256 === null) continue;
@@ -980,6 +997,7 @@ export const applyDistributionPlan = ({ projectRoot, planPath, approvalDigest, b
       stage = 'plan-recheck';
       recheckPlanSources();
       stage = 'destination-recheck';
+      recheckSettledDestinations();
       const destination = inside(projectRoot, entry.destination);
       assertResolvedInside(projectRoot, destination, `distribution-destination-outside-root:${entry.destination}`);
       if (digestIfFile(destination) !== entry.beforeSha256) {
@@ -994,6 +1012,8 @@ export const applyDistributionPlan = ({ projectRoot, planPath, approvalDigest, b
       entry.state = 'applied';
       persistTransaction(transactionRoot, transaction);
     }
+    stage = 'destination-recheck';
+    recheckSettledDestinations();
     transaction.status = 'applied';
     persistTransaction(transactionRoot, transaction);
     return {

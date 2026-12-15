@@ -125,7 +125,7 @@ ensure_directory() {
 }
 fail_unmanaged_launcher() {
   local detail=$LAUNCHER_PATH
-  if [[ -L "$LAUNCHER_PATH" ]]; then detail="$detail -> $(readlink "$LAUNCHER_PATH")"; fi
+  if read_launcher_link; then detail="$detail -> $launcher_link"; fi
   fail "launcher path already exists and is not installer-managed: $detail"
 }
 report_command_resolution() {
@@ -144,48 +144,61 @@ report_command_resolution() {
   printf 'installer notice: %s was not found on PATH; installed launcher is %s\n' "$name" "$LAUNCHER_PATH" >&2
 }
 lock_owned=0 release_placed=0 switched=0 committed=0 old_pointer='' old_state='' old_release='' old_release_dir='' state_tmp='' stage_managed='' result=''
-launcher_set=0 launcher_existed=0 old_launcher=''
+launcher_set=0 launcher_existed=0 launcher_link=''
+# launcher の link 先を1回の読み取りで厳密に launcher_link へ読む。
+# $(...) は末尾の改行を落とすため、出力に改行を足さない readlink -n に終端の印を付けて保持する。
+read_launcher_link() {
+  [[ -L "$LAUNCHER_PATH" ]] || return 1
+  launcher_link=$(readlink -n "$LAUNCHER_PATH" && printf x) || return 1
+  launcher_link=${launcher_link%x}
+}
+# launcher が current 配下の対象 binary を指す installer 管理の link かを判定する。
+launcher_is_managed_link() {
+  read_launcher_link && [[ "$launcher_link" == "$CURRENT_POINTER/$relative_binary" ]]
+}
+# cleanup の local status を更新し、失敗した復元・後始末の対象を operator へ示す。
+cleanup_failed() {
+  status=2
+  printf 'rollback failed (%s)\n' "$1" >&2
+}
 cleanup() {
   local status=$?
   trap - EXIT
   if ((switched == 1 && committed == 0)); then
     if [[ -n "$old_pointer" ]]; then
-      ln -s "$old_pointer" "$work/restore-pointer" || status=2
+      ln -s "$old_pointer" "$work/restore-pointer" || cleanup_failed pointer
       case "$(uname -s)" in
-        Linux) mv -fT "$work/restore-pointer" "$CURRENT_POINTER" || status=2 ;;
-        Darwin) mv -fh "$work/restore-pointer" "$CURRENT_POINTER" || status=2 ;;
+        Linux) mv -fT "$work/restore-pointer" "$CURRENT_POINTER" || cleanup_failed pointer ;;
+        Darwin) mv -fh "$work/restore-pointer" "$CURRENT_POINTER" || cleanup_failed pointer ;;
       esac
-    else rm -f "$CURRENT_POINTER" || status=2; fi
-    if [[ -n "$old_state" ]]; then cp "$old_state" "$INSTALL_STATE_PATH" || status=2
-    else rm -f "$INSTALL_STATE_PATH" || status=2; fi
+    else rm -f "$CURRENT_POINTER" || cleanup_failed pointer; fi
+    if [[ -n "$old_state" ]]; then cp "$old_state" "$INSTALL_STATE_PATH" || cleanup_failed state
+    else rm -f "$INSTALL_STATE_PATH" || cleanup_failed state; fi
+    # 配置後に第三者が置き換えた launcher は戻さず、復元できなかったことを示す。
     if ((launcher_set == 1)); then
-      if ((launcher_existed == 1)); then
-        ln -s "$old_launcher" "$work/restore-launcher" || status=2
-        case "$(uname -s)" in
-          Linux) mv -fT "$work/restore-launcher" "$LAUNCHER_PATH" || status=2 ;;
-          Darwin) mv -fh "$work/restore-launcher" "$LAUNCHER_PATH" || status=2 ;;
-        esac
-      else rm -f "$LAUNCHER_PATH" || status=2; fi
+      if launcher_is_managed_link; then
+        rm -f "$LAUNCHER_PATH" || cleanup_failed launcher
+      else cleanup_failed launcher; fi
     fi
   fi
-  if ((release_placed == 1 && committed == 0)); then rm -rf "$RELEASE_PATH" || status=2; fi
+  if ((release_placed == 1 && committed == 0)); then rm -rf "$RELEASE_PATH" || cleanup_failed "new release"; fi
   if [[ -n "$old_release_dir" && -d "$old_release_dir" ]]; then
-    if ((committed == 1)); then rm -rf "$old_release_dir" || status=2
+    if ((committed == 1)); then rm -rf "$old_release_dir" || cleanup_failed "previous release cleanup"
     else
-      if [[ -d "$old_release" ]]; then mv "$old_release" "$RELEASE_PATH" || status=2; fi
-      if [[ ! -e "$old_release" ]]; then rmdir "$old_release_dir" || status=2; fi
+      if [[ -d "$old_release" ]]; then mv "$old_release" "$RELEASE_PATH" || cleanup_failed "previous release restore"; fi
+      if [[ ! -e "$old_release" ]]; then rmdir "$old_release_dir" || cleanup_failed "previous release restore"; fi
     fi
   fi
-  if ((lock_owned == 1)); then rmdir "$runtime_lock" || status=2; fi
-  if [[ -n "$state_tmp" && -f "$state_tmp" ]]; then rm -f "$state_tmp" || status=2; fi
-  if [[ -n "$stage_managed" && -d "$stage_managed" ]]; then rm -rf "$stage_managed" || status=2; fi
+  if ((lock_owned == 1)); then rmdir "$runtime_lock" || cleanup_failed lock; fi
+  if [[ -n "$state_tmp" && -f "$state_tmp" ]]; then rm -f "$state_tmp" || cleanup_failed "temporary state"; fi
+  if [[ -n "$stage_managed" && -d "$stage_managed" ]]; then rm -rf "$stage_managed" || cleanup_failed stage; fi
   if ((status != 0)); then
     local index
     for ((index = ${#created_dirs[@]} - 1; index >= 0; index--)); do
       rmdir "${created_dirs[index]}" 2>/dev/null || true
     done
   fi
-  rm -rf "$work" || status=2
+  rm -rf "$work" || cleanup_failed "temporary work"
   if ((status == 0)); then
     if ((json == 1)); then printf '{"result":"%s","releaseVersion":"%s"}\n' "$result" "$RELEASE_VERSION"
     else
@@ -259,7 +272,6 @@ if ((smoke == 1)); then "$binary" --help > "$work/smoke.out" 2>&1 || fail 'binar
 if [[ -L "$CURRENT_POINTER" ]]; then old_pointer=$(readlink "$CURRENT_POINTER"); fi
 if [[ -n "$LAUNCHER_PATH" ]]; then
   if [[ -L "$LAUNCHER_PATH" ]]; then
-    old_launcher=$(readlink "$LAUNCHER_PATH") || fail 'cannot read launcher link'
     launcher_existed=1
   elif [[ -e "$LAUNCHER_PATH" ]]; then
     fail_unmanaged_launcher
@@ -288,7 +300,7 @@ if [[ -e "$INSTALL_STATE_PATH" || -L "$INSTALL_STATE_PATH" ]]; then
   if [[ -n "$LAUNCHER_PATH" ]]; then
     if [[ "$state_launcher" != "$LAUNCHER_PATH" ]]; then
       launcher_ok=0
-    elif [[ ! -L "$LAUNCHER_PATH" || "$(readlink "$LAUNCHER_PATH" 2>/dev/null)" != "$CURRENT_POINTER/$relative_binary" ]]; then
+    elif ! launcher_is_managed_link; then
       launcher_ok=0
     fi
   elif [[ -n "$state_launcher" ]]; then
@@ -348,12 +360,23 @@ if [[ -n "$LAUNCHER_PATH" ]]; then
   assert_no_symlink_path "$LAUNCHER_PATH"
   mkdir -p "$(dirname "$LAUNCHER_PATH")" || fail 'launcher directory creation failed'
   assert_no_symlink_path "$LAUNCHER_PATH"
-  ln -s "$CURRENT_POINTER/$relative_binary" "$work/next-launcher" || fail 'launcher creation failed'
-  case "$(uname -s)" in
-    Linux) mv -fT "$work/next-launcher" "$LAUNCHER_PATH" || fail 'launcher activation failed' ;;
-    Darwin) mv -fh "$work/next-launcher" "$LAUNCHER_PATH" || fail 'launcher activation failed' ;;
-  esac
-  launcher_set=1
+  # preflight 後に置かれた管理外 launcher を上書きしないよう、配置直前に再確認する。
+  if ((launcher_existed == 1)); then
+    # 管理済み launcher は preflight で同じ current 配下の binary を指すと確認済みのため書き換えない。
+    launcher_is_managed_link || fail_unmanaged_launcher
+  else
+    # 新規配置は既存 path があれば失敗する ln -s で作り、競合した file を置き換えない。
+    # ln -s は既存 directory の中へ link を作るため、directory は事前に拒否する（Linux は -T でも防ぐ）。
+    [[ ! -e "$LAUNCHER_PATH" && ! -L "$LAUNCHER_PATH" ]] || fail_unmanaged_launcher
+    case "$(uname -s)" in
+      Linux) ln -sT "$CURRENT_POINTER/$relative_binary" "$LAUNCHER_PATH" ;;
+      *) ln -s "$CURRENT_POINTER/$relative_binary" "$LAUNCHER_PATH" ;;
+    esac || {
+      if [[ -e "$LAUNCHER_PATH" || -L "$LAUNCHER_PATH" ]]; then fail_unmanaged_launcher; fi
+      fail 'launcher activation failed'
+    }
+    launcher_set=1
+  fi
 fi
 state_tmp="$(dirname "$INSTALL_STATE_PATH")/.install-state.$$.$RANDOM.tmp"
 printf 'releaseVersion=%s\nartifactChecksum=%s\nbinaryChecksum=%s\nmanifestChecksum=%s\nsourceCommit=%s\nciRunId=%s\ninstallerVersion=%s\ninstalledAt=%s\npreviousRelease=%s\nlauncherPath=%s\n' "$RELEASE_VERSION" "$expected_artifact" "$binary_checksum" "$actual_manifest" "$SOURCE_COMMIT" "$CI_RUN_ID" "$version" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$state_release" "$LAUNCHER_PATH" > "$state_tmp"

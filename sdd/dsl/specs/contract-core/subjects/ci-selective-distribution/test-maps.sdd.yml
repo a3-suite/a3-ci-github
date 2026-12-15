@@ -669,6 +669,11 @@ test_maps:
         guarantees:
           - selective-distribution-conflict-rejected
       - path: runtime/distribution/tests/selective-distribution.test.mjs
+        symbol: contract.ci-selective-distribution.application > selective-distribution > apply rejects a reused destination changed during the transaction and keeps the edit
+        partition: runtime-context.selective-distribution-plan-changed
+        guarantees:
+          - selective-distribution-conflict-rejected
+      - path: runtime/distribution/tests/selective-distribution.test.mjs
         symbol: contract.ci-selective-distribution.application > selective-distribution > application rejects changed or malformed plan bytes without writing
         partition: runtime-context.selective-distribution-plan-changed
         guarantees:
@@ -692,6 +697,11 @@ test_maps:
           - partial-apply-files-restored
       - path: runtime/distribution/tests/selective-distribution.test.mjs
         symbol: contract.ci-selective-distribution.application > selective-distribution > partial apply failure restores files changed earlier in the transaction
+        partition: runtime-context.distribution-independent-destination-stable
+        guarantees:
+          - independent-destination-binding
+      - path: runtime/distribution/tests/selective-distribution.test.mjs
+        symbol: contract.ci-selective-distribution.application > selective-distribution > apply rejects a reused destination changed during the transaction and keeps the edit
         partition: runtime-context.distribution-independent-destination-stable
         guarantees:
           - independent-destination-binding

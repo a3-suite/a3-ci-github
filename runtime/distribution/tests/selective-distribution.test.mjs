@@ -868,6 +868,43 @@ describe("contract.ci-selective-distribution.application", () => {
     // contract_id: contract.ci-selective-distribution.application
     // test_level: e2e
     // flow_id: selective-distribution-application-runtime
+    test('apply rejects a reused destination changed during the transaction and keeps the edit', async () => {
+      await withFixture('a3-ci-github-distribution-reuse-changed-', async (root) => {
+        const release = prepareRelease(root);
+        const projectRoot = createConsumer(root);
+        cliFetch({ projectRoot, manifestPath: release.manifestPath, requestedPresets: ['release-publication'], sourceRoot: repositoryRoot });
+        const options = { projectRoot, sourceRevision, requestedPresets: ['release-publication'], requestedAssets: [] };
+        const pins = cliPlan(options).actions.find((entry) => entry.destination === '.ci/provider-action-pins.yml');
+        expect(pins).toBeDefined();
+        const reusedPath = path.join(projectRoot, pins.destination);
+        fs.mkdirSync(path.dirname(reusedPath), { recursive: true });
+        fs.writeFileSync(reusedPath, pins.generatedContent);
+        const plan = cliPlan(options);
+        expect(plan.actions.find((entry) => entry.destination === pins.destination).action).toBe('reuse');
+        const created = plan.actions.filter((entry) => entry.action === 'create');
+        expect(created.length > 1).toBeTruthy();
+        const failure = failureOf(() => cliApply({ projectRoot, planPath: plan.planPath, approvalDigest: plan.planDigest, faults: {
+          transactionHooks: [{ status: 'applying', index: 1, write: { path: reusedPath, content: 'changed-after-plan\n' } }],
+        } }));
+        expect(failure?.message).toBe('distribution-plan-input-changed');
+        expect(failure.evidence['execution-state']).toMatchObject({ rollback: 'restored' });
+        for (const entry of created) expect(fs.existsSync(path.join(projectRoot, entry.destination))).toBe(false);
+        expect(fs.readFileSync(reusedPath, 'utf8')).toBe('changed-after-plan\n');
+
+        // A destination written earlier in the same transaction is also settled and must stay as written.
+        fs.writeFileSync(reusedPath, pins.generatedContent);
+        const writtenPath = path.join(projectRoot, created[0].destination);
+        const second = failureOf(() => cliApply({ projectRoot, planPath: plan.planPath, approvalDigest: plan.planDigest, faults: {
+          transactionHooks: [{ status: 'applying', index: 1, write: { path: writtenPath, content: 'changed-after-write\n' } }],
+        } }));
+        expect(second?.message).toBe('distribution-apply-rollback-failed');
+        expect(fs.readFileSync(writtenPath, 'utf8')).toBe('changed-after-write\n');
+      });
+    });
+
+    // contract_id: contract.ci-selective-distribution.application
+    // test_level: e2e
+    // flow_id: selective-distribution-application-runtime
     test.each(['source', 'manifest', 'plan', 'ownership'])('partial apply restores prior writes when %s changes', async (changedInput) => {
       await withFixture('distribution-apply-input-recheck-', (root) => {
         const release = prepareRelease(root);
