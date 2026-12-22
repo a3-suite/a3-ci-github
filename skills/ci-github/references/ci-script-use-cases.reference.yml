@@ -40,7 +40,7 @@ useCases:
     owner: language-or-project-adapter
   - id: version-plan-materialization
     purpose: owner-approved plan から publish_version を決定し、上流で確定した source / artifact binding と組み合わせられる値を返す。
-    workflows: [release-publication, package-owner-preceding-workflow]
+    workflows: [package-owner-preceding-workflow]
     contract: version-plan-scripts
     owner: trusted-control-or-package-owner-control
   - id: release-artifact-build
