@@ -80,6 +80,35 @@ describe("contract.ci-preset-assurance.verification", () => {
 });
 
 describe("contract.ci-preset-assurance.verification", () => {
+  describe("publication-concurrency-drift", () => {
+    // evidence_role: supplemental
+    // The compared concurrency values are an implementation of the drift detection; the contract guarantees only the failed status.
+    // integration_id: publication-concurrency-drift
+    test.each(['release', 'asset-release', 'package'])('%s publication concurrency drift is reported by the preflight check', (kind) => {
+      // Arrange
+      const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+      const publication = parse(fs.readFileSync(path.join(repository, `.github/workflows/ci-${kind}-publication.yml`), 'utf8'));
+      const virtualPath = `.github/workflows/${kind}-publication.yml`;
+      const findings = (concurrency) => {
+        const report = createReport();
+        validatePublicationConcurrency(new Map([[virtualPath, { ...publication, concurrency }]]), report);
+        return report.mismatches.map(item => item.path);
+      };
+      const declared = publication.concurrency;
+      // Assert
+      expect(findings(declared)).toStrictEqual([]);
+      for (const [key, value] of [
+        ['queue', 'single'],
+        ['cancel-in-progress', true],
+        ['group', `${declared.group}-\${{ github.run_number }}`],
+        ['group', '${{ github.workflow }}'],
+        ['group', undefined],
+      ]) expect(findings({ ...declared, [key]: value }), `${key}: ${value}`).toStrictEqual([`${virtualPath}:concurrency.${key}`]);
+    });
+  });
+});
+
+describe("contract.ci-preset-assurance.verification", () => {
   describe("asset-release-publication-preset", () => {
     // contract_id: contract.ci-preset-assurance.verification
     // flow_id: asset-release-publication-preset
@@ -137,16 +166,6 @@ describe("contract.ci-preset-assurance.verification", () => {
       ]) {
         const changed = structuredClone(execution); mutate(changed);
         expect(flow(changed).length, String(mutate)).toBeGreaterThan(0);
-      }
-      const concurrency = (publication) => {
-        const report = createReport();
-        validatePublicationConcurrency(new Map([['.github/workflows/asset-release-publication.yml', publication]]), report);
-        return report.mismatches.map(item => item.path);
-      };
-      expect(concurrency(execution)).toStrictEqual([]);
-      for (const [key, value] of [['queue', 'single'], ['cancel-in-progress', true], ['group', '${{ github.workflow }}-${{ github.repository }}-${{ github.run_id }}']]) {
-        const changed = structuredClone(execution); changed.concurrency[key] = value;
-        expect(concurrency(changed), key).toStrictEqual([`.github/workflows/asset-release-publication.yml:concurrency.${key}`]);
       }
       const qualityFindings = (report) => [...report.mismatches, ...report.missingSettings].filter(item => /quality adapter|CI_UV_VERSION|standard bundle/.test(item.message));
       expect(qualityFindings(detected)).toStrictEqual([]);

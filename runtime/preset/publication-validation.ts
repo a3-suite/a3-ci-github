@@ -148,11 +148,12 @@ const validatePublicationConcurrency = (
   workflows: Map<string, ValueMap>,
   report: Report,
 ): void => {
-  for (const publicationPath of [
-    '.github/workflows/release-publication.yml',
-    '.github/workflows/asset-release-publication.yml',
-    '.github/workflows/package-publication.yml',
-  ]) {
+  // Any extra expression can split the group per run, so the group must equal the declared value.
+  for (const [publicationPath, expectedGroup] of [
+    ['.github/workflows/release-publication.yml', '${{ github.workflow }}-${{ github.repository }}'],
+    ['.github/workflows/asset-release-publication.yml', '${{ github.workflow }}-${{ github.repository }}'],
+    ['.github/workflows/package-publication.yml', '${{ github.workflow }}-${{ github.repository }}-${{ inputs.target_identity }}'],
+  ] as const) {
     const workflow = workflows.get(publicationPath);
     if (!workflow) continue;
     const concurrency = map(workflow.concurrency);
@@ -166,14 +167,7 @@ const validatePublicationConcurrency = (
       message: 'publication must preserve pending runs within the provider queue limit',
       settingLocation: publicationPath,
     });
-    const group = String(concurrency.group ?? '');
-    const target = publicationPath.endsWith('package-publication.yml');
-    const requiredGroupTokens = target
-      ? ['github.workflow', 'github.repository', 'inputs.target_identity']
-      : ['github.workflow', 'github.repository'];
-    const forbiddenGroupTokens = ['github.run_id', 'github.sha'];
-    if (requiredGroupTokens.some((token) => !group.includes(token))
-      || forbiddenGroupTokens.some((token) => group.includes(token))) add(report.mismatches, {
+    if (concurrency.group !== expectedGroup) add(report.mismatches, {
       path: `${publicationPath}:concurrency.group`,
       message: 'publication concurrency group must bind the logical target without run identity',
       settingLocation: publicationPath,
