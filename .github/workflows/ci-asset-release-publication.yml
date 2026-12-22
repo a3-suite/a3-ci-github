@@ -229,10 +229,12 @@ jobs:
           cargo-audit-version: ${{ env.CI_CARGO_AUDIT_VERSION }}
           cargo-deny-version: ${{ env.CI_CARGO_DENY_VERSION }}
       - name: Provision fixed jq
+        if: env.CI_JQ_VERSION != ''
         uses: a3-suite/a3-ci-github/actions/ci-jq-provisioner@d625948c46236687471cbb4b7f51ce96eb16023a
         with:
           jq-version: ${{ env.CI_JQ_VERSION }}
       - name: Verify fixed jq
+        if: env.CI_JQ_VERSION != ''
         uses: a3-suite/a3-ci-github/actions/ci-github-toolchain-verifier@d625948c46236687471cbb4b7f51ce96eb16023a
         with:
           mode: jq

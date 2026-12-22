@@ -9,7 +9,7 @@ import { loadRegistry } from '../preset-registry.ts';
 import { prepareBootstrapRuntime } from './support/release-request-fixture.mjs';
 import { validateCiPresetCli } from './support/preset-cli.mjs';
 import { describe, expect, test } from 'vitest';
-import { supplementalOwnerAdapterEntrypoint, validateReleasePublicationFlow } from '../publication-validation.ts';
+import { supplementalOwnerAdapterEntrypoint, validatePublicationConcurrency, validateReleasePublicationFlow } from '../publication-validation.ts';
 import { resolvePublicationWorkflow } from '../ci-preset-assets.ts';
 
 const consumerReleasePreflight = (t) => {
@@ -137,6 +137,16 @@ describe("contract.ci-preset-assurance.verification", () => {
       ]) {
         const changed = structuredClone(execution); mutate(changed);
         expect(flow(changed).length, String(mutate)).toBeGreaterThan(0);
+      }
+      const concurrency = (publication) => {
+        const report = createReport();
+        validatePublicationConcurrency(new Map([['.github/workflows/asset-release-publication.yml', publication]]), report);
+        return report.mismatches.map(item => item.path);
+      };
+      expect(concurrency(execution)).toStrictEqual([]);
+      for (const [key, value] of [['queue', 'single'], ['cancel-in-progress', true], ['group', '${{ github.workflow }}-${{ github.repository }}-${{ github.run_id }}']]) {
+        const changed = structuredClone(execution); changed.concurrency[key] = value;
+        expect(concurrency(changed), key).toStrictEqual([`.github/workflows/asset-release-publication.yml:concurrency.${key}`]);
       }
       const qualityFindings = (report) => [...report.mismatches, ...report.missingSettings].filter(item => /quality adapter|CI_UV_VERSION|standard bundle/.test(item.message));
       expect(qualityFindings(detected)).toStrictEqual([]);

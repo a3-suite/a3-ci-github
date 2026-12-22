@@ -947,7 +947,7 @@ describe("workflow-contracts", () => {
 
 describe("workflow-contracts", () => {
   describe("asset-release-publication-workflow-contract", () => {
-    const { jobs } = yaml.parse(read('.github/workflows/ci-asset-release-publication.yml'));
+    const { concurrency, jobs } = yaml.parse(read('.github/workflows/ci-asset-release-publication.yml'));
     const evaluate = (condition, results, inputs, cancelled = false) => runInNewContext(
       condition.trim().slice(3, -2).replace(/(needs|inputs)\.([a-zA-Z0-9_-]+)/g, "$1['$2']"),
       { needs: Object.fromEntries(Object.entries(results).map(([id, result]) => [id, { result }])), inputs, cancelled: () => cancelled },
@@ -963,6 +963,31 @@ describe("workflow-contracts", () => {
       expect(Object.keys(jobs)).not.toContain('source-gate');
       expect(selection).toBeDefined();
       expect(authoritySteps.indexOf(selection)).toBeLessThan(authoritySteps.findIndex(step => step.id === 'authority'));
+    });
+
+    // integration_id: asset-release-publication-workflow-contract
+    test('asset release publication workflow declares serialized publication', () => {
+      // Assert
+      expect(concurrency).toStrictEqual({
+        group: '${{ github.workflow }}-${{ github.repository }}',
+        'cancel-in-progress': false,
+        queue: 'max',
+      });
+    });
+
+    // evidence_role: supplemental
+    // The jq preparation of the quality job is an implementation of the tool selection that no contract guarantee covers.
+    // integration_id: asset-release-publication-workflow-contract
+    test('asset release publication quality prepares jq only for a selected version', () => {
+      // Arrange
+      const jqSteps = jobs.quality.steps.filter(step => /actions\/ci-(?:jq-provisioner|github-toolchain-verifier)@/.test(step.uses ?? ''));
+      // Assert
+      expect(jqSteps.map(step => step.uses.match(/actions\/([^@]+)@/)[1])).toStrictEqual(['ci-jq-provisioner', 'ci-github-toolchain-verifier']);
+      expect(jqSteps[1].with.mode).toBe('jq');
+      for (const step of jqSteps) {
+        expect(step.if).toBe("env.CI_JQ_VERSION != ''");
+        expect(step.with['jq-version']).toBe('${{ env.CI_JQ_VERSION }}');
+      }
     });
 
     // evidence_role: supplemental

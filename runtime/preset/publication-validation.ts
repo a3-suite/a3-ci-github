@@ -150,6 +150,7 @@ const validatePublicationConcurrency = (
 ): void => {
   for (const publicationPath of [
     '.github/workflows/release-publication.yml',
+    '.github/workflows/asset-release-publication.yml',
     '.github/workflows/package-publication.yml',
   ]) {
     const workflow = workflows.get(publicationPath);

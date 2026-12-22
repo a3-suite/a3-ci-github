@@ -118,6 +118,21 @@ contracts:
           - ci-asset-release-publication-workflow-canonical-source-available
         boundary: boundary.workflow-definition
         statement: '`asset-publication-failed-prerequisite-blocks` is one of `"absent"`. The asset publication job is ineligible when authority or assembly has a result other than success, or when the workflow is cancelled. Assembly also requires successful completion of each applicable prerequisite.'
+      - id: asset-publication-group-per-repository
+        applies_to:
+          - ci-asset-release-publication-workflow-canonical-source-available
+        boundary: boundary.workflow-definition
+        statement: '`asset-publication-concurrency-group` is one of `"per-workflow-and-repository"`. Declared concurrency group of the asset release publication provider workflow; per-workflow-and-repository or other.'
+      - id: asset-publication-in-progress-kept
+        applies_to:
+          - ci-asset-release-publication-workflow-canonical-source-available
+        boundary: boundary.workflow-definition
+        statement: '`asset-publication-in-progress-run` is one of `"kept"`. Declared handling of an in-progress run when another run enters the concurrency group; kept or cancelled.'
+      - id: asset-publication-pending-queued
+        applies_to:
+          - ci-asset-release-publication-workflow-canonical-source-available
+        boundary: boundary.workflow-definition
+        statement: '`asset-publication-pending-run` is one of `"queued"`. Declared handling of pending runs in the concurrency group; queued or other.'
       - id: diagnostic-failure-stage-asset-publication
         applies_to:
           - runtime-context.failure-diagnostic-required
