@@ -88,7 +88,7 @@ presets:
       - event、ref、source SHA、request identity の binding
     invariants:
       - tag event は承認済み本文を生成しない。
-      - 本文の結合は release-publication の入力条件であり、request 生成条件とは分ける。
+      - 本文の結合は release-publication と asset-release-publication の入力条件であり、request 生成条件とは分ける。
     stopConditions:
       - event、ref、source SHA、tag の欠落または不一致。
       - manual の version、approval、expiry、承認済み本文、handoff digest を証明できない。

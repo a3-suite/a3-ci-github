@@ -112,6 +112,7 @@ jobs:
       approval_body_sha256: ${{ steps.authority.outputs['body-sha256'] }}
     steps:
       - name: Verify publication entry
+        id: publication-entry
         shell: bash
         env:
           REPOSITORY: ${{ github.repository }}

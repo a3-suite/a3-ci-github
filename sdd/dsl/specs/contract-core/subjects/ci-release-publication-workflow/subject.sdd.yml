@@ -118,6 +118,46 @@ contracts:
           - ci-asset-release-publication-workflow-canonical-source-available
         boundary: boundary.workflow-definition
         statement: '`asset-publication-failed-prerequisite-blocks` is one of `"absent"`. The asset publication job is ineligible when authority or assembly has a result other than success, or when the workflow is cancelled. Assembly also requires successful completion of each applicable prerequisite.'
+      - id: asset-publication-fixed-provider-reference
+        applies_to:
+          - ci-asset-release-publication-workflow-canonical-source-available
+        boundary: boundary.workflow-definition
+        statement: '`asset-publication-fixed-provider-reference` is one of `"equal"`. Comparison of caller publication reference with the registered provider workflow reference declaration.'
+      - id: asset-publication-request-before-publication
+        applies_to:
+          - ci-asset-release-publication-workflow-canonical-source-available
+        boundary: boundary.workflow-definition
+        statement: '`asset-publication-request-before-publication` is one of `"request-before-publication"`. Declared dependency order of request validation and privileged publication call.'
+      - id: asset-publication-authority-before-publication
+        applies_to:
+          - ci-asset-release-publication-workflow-canonical-source-available
+        boundary: boundary.workflow-definition
+        statement: '`asset-publication-authority-before-publication` is one of `"authority-before-publication"`. Declared dependency order of authority validation and publication.'
+      - id: asset-publication-control-sha-bound
+        applies_to:
+          - ci-asset-release-publication-workflow-canonical-source-available
+        boundary: boundary.workflow-definition
+        statement: '`asset-publication-control-sha-bound` is one of `"equal"`. Comparison of the trusted control checkout revision with github.workflow_sha.'
+      - id: asset-publication-control-head-verified
+        applies_to:
+          - ci-asset-release-publication-workflow-canonical-source-available
+        boundary: boundary.workflow-definition
+        statement: '`asset-publication-control-head-verified` is one of `"checkout-before-verification"`. Declared order of control checkout and immediate HEAD verification.'
+      - id: asset-publication-handoff-before-publication
+        applies_to:
+          - ci-asset-release-publication-workflow-canonical-source-available
+        boundary: boundary.workflow-definition
+        statement: '`asset-publication-handoff-before-publication` is one of `"handoff-before-publication"`. Declared order of handoff validation and credential-bearing publication.'
+      - id: asset-publication-before-readback
+        applies_to:
+          - ci-asset-release-publication-workflow-canonical-source-available
+        boundary: boundary.workflow-definition
+        statement: '`asset-publication-before-readback` is one of `"publication-before-readback"`. Declared order of the publish step and independent verify-publication step.'
+      - id: asset-publication-assembly-source-credentials-removed
+        applies_to:
+          - ci-asset-release-publication-workflow-canonical-source-available
+        boundary: boundary.workflow-definition
+        statement: '`asset-publication-assembly-source-credentials-persisted` is one of `"false"`. Declared persist-credentials setting of the fixed assembly source checkout.'
       - id: asset-publication-group-per-repository
         applies_to:
           - ci-asset-release-publication-workflow-canonical-source-available

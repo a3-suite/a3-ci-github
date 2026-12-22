@@ -947,7 +947,8 @@ describe("workflow-contracts", () => {
 
 describe("workflow-contracts", () => {
   describe("asset-release-publication-workflow-contract", () => {
-    const { concurrency, jobs } = yaml.parse(read('.github/workflows/ci-asset-release-publication.yml'));
+    const publication = read('.github/workflows/ci-asset-release-publication.yml');
+    const { concurrency, permissions, jobs } = yaml.parse(publication);
     const evaluate = (condition, results, inputs, cancelled = false) => runInNewContext(
       condition.trim().slice(3, -2).replace(/(needs|inputs)\.([a-zA-Z0-9_-]+)/g, "$1['$2']"),
       { needs: Object.fromEntries(Object.entries(results).map(([id, result]) => [id, { result }])), inputs, cancelled: () => cancelled },
@@ -963,6 +964,55 @@ describe("workflow-contracts", () => {
       expect(Object.keys(jobs)).not.toContain('source-gate');
       expect(selection).toBeDefined();
       expect(authoritySteps.indexOf(selection)).toBeLessThan(authoritySteps.findIndex(step => step.id === 'authority'));
+    });
+
+    // integration_id: asset-release-publication-workflow-contract
+    test('asset release publication separates request validation from privileged publication', () => {
+      // Arrange
+      const caller = yaml.parse(read('workflows/release/asset-release-publication-caller.yml'));
+      const { source, referencePlaceholder } = yaml.parse(read('skills/ci-github/assets/registry/ci-github-preset-assets.yml')).assetReleasePublicationReusableWorkflow;
+      const publishSteps = jobs.publish.steps;
+      const usesAction = (step, action) => step.uses === `a3-suite/a3-ci-github/actions/${action}@${actionRef}`;
+      const order = [
+        step => step.name === 'Verify trusted control checkout',
+        step => usesAction(step, 'ci-handoff-integrity') && step.with['handoff-root'] === 'release-handoff',
+        step => usesAction(step, 'ci-release-publication-control') && step.with.operation === 'verify-approval',
+        step => usesAction(step, 'ci-release-publisher') && step.id === 'publish',
+      ].map(matches => publishSteps.findIndex(matches));
+      // Assert
+      expect(caller.jobs.publish.needs).toBe('validate-request');
+      expect(caller.jobs.publish.uses).toBe(`a3-suite/a3-ci-github/${source}@${referencePlaceholder}`);
+      // The asset release shares the entry job, control jobs and caller path of the standard Release.
+      assertPublicationControl(publication, 'release');
+      expect(jobs.publish.needs).toStrictEqual(['authority', 'assemble']);
+      expect(order).not.toContain(-1);
+      expect(order).toStrictEqual([...order].sort((a, b) => a - b));
+      assertPublicationReadback(publishSteps);
+    });
+
+    // integration_id: asset-release-publication-workflow-contract
+    test('asset release publication removes credentials from the fixed assembly source checkout', () => {
+      // Arrange
+      const checkouts = jobs.assemble.steps.filter(step => step.uses?.startsWith('actions/checkout@') && step.with.ref === '${{ needs.authority.outputs.source_sha }}');
+      // Assert
+      expect(checkouts.map(step => step.with['persist-credentials'])).toStrictEqual([false]);
+    });
+
+    // evidence_role: supplemental
+    // The publication entry checks and the job permissions are workflow wiring that no mapped contract guarantee observes.
+    // integration_id: asset-release-publication-workflow-contract
+    test('asset release publication checks its entry and grants write access only to the publish job', () => {
+      // Assert
+      assertPublicationEntry(publication, 'release');
+      expect(permissions).toStrictEqual({});
+      expect(Object.fromEntries(Object.entries(jobs).map(([id, job]) => [id, job.permissions]))).toStrictEqual({
+        authority: { actions: 'read', contents: 'read' },
+        quality: { contents: 'read' },
+        'supplemental-asset': { actions: 'read', contents: 'read' },
+        assemble: { actions: 'read', contents: 'read' },
+        publish: { actions: 'read', contents: 'write' },
+        summary: { contents: 'read' },
+      });
     });
 
     // integration_id: asset-release-publication-workflow-contract
@@ -1026,7 +1076,6 @@ describe("workflow-contracts", () => {
       expect(supplemental.with).toMatchObject({ operation: 'assemble', 'standard-build-root': 'build', 'supplemental-build-root': 'supplemental-build' });
       expect(jobs['supplemental-asset'].steps.find(step => step.name === 'Create empty build roots').run).toBe('mkdir build supplemental-build');
       for (const input of ['build-root', 'platform-manifest-path', 'platform-matrix']) expect(handoff.with).not.toHaveProperty(input);
-      assertPublicationReadback(jobs.publish.steps);
     });
 
     // integration_id: asset-release-publication-workflow-contract
@@ -1051,16 +1100,6 @@ describe("workflow-contracts", () => {
           expect(evaluate(jobs.publish.if, { ...publicationPrerequisites, [id]: result }, inputs), `${id}:${result}`).toBe(false);
         }
       }
-    });
-
-    // evidence_role: supplemental
-    // The reference format of the provider workflow in the caller is an implementation of the publication call that no contract guarantee covers.
-    // integration_id: asset-release-publication-workflow-contract
-    test('asset release publication caller references the fixed provider workflow', () => {
-      // Arrange
-      const caller = yaml.parse(read('workflows/release/asset-release-publication-caller.yml'));
-      // Assert
-      expect(caller.jobs.publish.uses).toMatch(/\/\.github\/workflows\/ci-asset-release-publication\.yml@<asset-release-publication-workflow-sha>$/);
     });
 
     // evidence_role: supplemental

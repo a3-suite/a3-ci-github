@@ -251,7 +251,7 @@ describe("publication-validation", () => {
       const root = fs.mkdtempSync(path.join(parent, 'publication-control-'));
       t.onTestFinished(() => fs.rmSync(root, { recursive: true, force: true }));
       const registry = loadRegistry(createReport());
-      for (const kind of ['release', 'package']) {
+      for (const kind of ['release', 'asset-release', 'package']) {
         const preset = registry.presets.find(item => item.id === `${kind}-publication`);
         const asset = preset.workflowAssets.find(item => item.id === `${kind}-publication`) ?? { id: `${kind}-publication`, source: `.github/workflows/ci-${kind}-publication.yml`, destination: `.github/workflows/${kind}-publication.yml` };
         const filename = path.join(root, asset.destination);
@@ -269,7 +269,7 @@ describe("publication-validation", () => {
         };
         const baseline = run(original);
         expect(baseline.mismatches.some(item => /publication control|trusted control checkout/.test(item.message))).toBe(false);
-        const entryJob = kind === 'release' ? 'authority' : 'publish';
+        const entryJob = kind === 'package' ? 'publish' : 'authority';
         for (const mutate of [
           job => { job.steps.shift(); },
           job => { job.steps[0].id = 'other'; },
@@ -284,7 +284,7 @@ describe("publication-validation", () => {
           mutate(changed.jobs[entryJob]);
           expect(run(changed).mismatches.some(item => item.message.startsWith('publication control drift:')), `${kind}: ${mutate}`).toBeTruthy();
         }
-        for (const jobName of kind === 'release' ? ['authority', 'quality', 'assemble', 'publish'] : ['publish']) {
+        for (const jobName of kind === 'package' ? ['publish'] : ['authority', 'quality', 'assemble', 'publish']) {
           for (const mutate of [
             (job, index) => { job.steps[index].with.ref = '${{ inputs.source_sha }}'; },
             (job, index) => { job.steps[index].with.ref = '${{ github.workflow_sha || github.sha }}'; },
@@ -318,7 +318,7 @@ describe("publication-validation", () => {
           }
         }
         const callerAsset = preset.workflowAssets.find(item => item.id === `${kind}-publication-caller`);
-        const caller = parse(fs.readFileSync(path.join(repository, `workflows/${kind}/${kind}-publication-caller.yml`), 'utf8'));
+        const caller = parse(fs.readFileSync(path.join(repository, callerAsset.source), 'utf8'));
         for (const ref of [`./.github/workflows/other.yml`, `example/provider/.github/workflows/${kind}-publication.yml@main`]) {
           const changed = structuredClone(caller);
           changed.jobs.publish.uses = ref;

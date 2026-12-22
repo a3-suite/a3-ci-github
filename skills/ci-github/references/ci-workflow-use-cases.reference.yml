@@ -33,9 +33,20 @@ normalUseCases:
         - source-only の tag、source tree、record、mirror だけをリリースする。
         - release request または handoff だけを作成する。
         - リモート公開を手動担当者または外部システムが所有する。
+        - 製品の build を持たず、公開スキルまたは補助 asset だけを公開する。
       credentialRule:
         requiredWhen: この workflow が選択済み Release 配布先へリモート書き込みを行う。
         notRequiredWhen: この workflow がリモート書き込みを行わない。
+  - id: asset-release-publication
+    purpose: 製品の build を持たない project が、公開スキルと補助 asset だけを Release 配布先へ公開する。
+    preset: asset-release-publication
+    externalSideEffects: release-resource-and-assets
+    selectionCriteria:
+      selectWhen:
+        - この workflow が Release object または Release assets のリモート書き込みを所有する。
+        - 製品の build を持たず、公開スキルと補助 asset の少なくとも一方を公開対象に選択している。
+      doNotSelectWhen:
+        - 製品の build の成果物を Release へ公開する。
   - id: package-publication
     purpose: owner が許可した registry へ package を登録する。
     preset: package-publication
@@ -51,13 +62,13 @@ internalStages:
     presets: [quality-gate, release-publication]
     reason: build / publish の authority と分離した検証段階だから。
   - id: quality
-    presets: [release-publication]
+    presets: [release-publication, asset-release-publication]
     reason: 固定 source に対する format / lint / test を source identity 検証と分離して実行する検証段階だから。
   - id: build
     presets: [release-publication]
     reason: asset manifest、version、target の owner 契約と結合するから。
   - id: supplemental-asset-build
-    presets: [release-publication]
+    presets: [release-publication, asset-release-publication]
     requiredWhen: owner が補助 Release asset を選択した場合。
     reason: platform build を変更せず、owner 契約に従う補助 asset と証跡を独立して生成するため。
   - id: version-plan
@@ -69,35 +80,35 @@ internalStages:
     placement: preceding-workflow
     purpose: 確定した publish_version と ecosystem 固有の package 形式を結び付け、完成 handoff を publication へ渡す。
   - id: assemble
-    presets: [release-publication]
+    presets: [release-publication, asset-release-publication]
     reason: publish 前 handoff の一部であり、単独では公開保証にならないから。
 exceptions:
   - id: fork-untrusted-pr
     appliesTo: [quality-gate]
     decision: secrets と write 権限を与えず、source を data として検証する。
   - id: approval-expired
-    appliesTo: [release-request, release-publication]
+    appliesTo: [release-request, release-publication, asset-release-publication]
     decision: publish せず、新しい承認を持つ request を要求する。
   - id: identity-mismatch
-    appliesTo: [release-publication]
+    appliesTo: [release-publication, asset-release-publication]
     decision: fail-closed。tag や source を自動補正しない。
   - id: release-body-missing
-    appliesTo: [release-publication]
+    appliesTo: [release-publication, asset-release-publication]
     decision: Release publish せず、欠落を判定不能として返す。
   - id: provider-publication-rejected
-    appliesTo: [release-publication]
+    appliesTo: [release-publication, asset-release-publication]
     decision: provider が公開操作を拒否した応答を操作単位の診断として owner へ返し、tag や公開 source を自動で作り直さない。
   - id: release-request-body-missing
     appliesTo: [release-request]
     decision: manual request の承認済み本文が欠落している場合は request を生成せず、判定不能として返す。
   - id: handoff-digest-missing
-    appliesTo: [release-publication, package-publication]
+    appliesTo: [release-publication, asset-release-publication, package-publication]
     decision: publish せず、欠落を判定不能として返す。
   - id: artifact-set-mismatch
-    appliesTo: [release-publication, package-publication]
+    appliesTo: [release-publication, asset-release-publication, package-publication]
     decision: draft または registry 登録へ進まず停止する。
   - id: existing-release-or-asset
-    appliesTo: [release-publication]
+    appliesTo: [release-publication, asset-release-publication]
     decision: 上書きせず、同一性の再確認または owner recovery へ委譲する。
   - id: existing-package-resource
     appliesTo: [package-publication]
@@ -105,7 +116,7 @@ exceptions:
       target identity、version、artifact digest を照合する。complete-same は再 publish せず成功終了し、
       partial、different、unknown-permission-denied は fail closed で owner recovery へ委譲する。
   - id: partial-or-unknown-publish
-    appliesTo: [release-publication, package-publication]
+    appliesTo: [release-publication, asset-release-publication, package-publication]
     decision: remote を再観測し、削除・上書き・推測による再 publish をしない。
   - id: dependency-or-provider-unavailable
     appliesTo: [all]
@@ -113,7 +124,7 @@ exceptions:
       必須処理を開始または継続できない事実、または処理完了後も証拠が不足・曖昧な事実を記録し、
       mutable な代替へ切り替えない。監査 status は auditBoundary の owner へ委譲する。
   - id: cancel-skip-required-check-missing
-    appliesTo: [quality-gate, release-publication]
+    appliesTo: [quality-gate, release-publication, asset-release-publication]
     decision: >-
       workflow runtime の summary には未実施と理由を記録し、未実施を成功へ読み替えない。
       条件または owner 契約により実行対象外のジョブは `対象外` として理由付きで記録し、required check の判定から除外する。
@@ -122,7 +133,7 @@ exceptions:
     appliesTo: [selected-preset]
     decision: identity、入力、権限、非上書き条件を再確認し、条件が変われば新規 request にする。
   - id: hotfix-emergency-release
-    appliesTo: [release-request, release-publication]
+    appliesTo: [release-request, release-publication, asset-release-publication]
     decision: 通常の authority、承認、source、checksum を省略しない。
   - id: deploy-rollback
     appliesTo: [ci-output-handoff]

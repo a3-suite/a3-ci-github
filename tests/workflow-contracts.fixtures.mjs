@@ -110,7 +110,8 @@ const assertPublicationControl = (text, kind) => {
     const job = workflow.jobs[jobName];
     if (jobName !== entryJob) {
       expect([job.needs].flat().includes('authority')).toBeTruthy();
-      if (job.if !== undefined) expect(job.if).toMatch(/needs\.authority\.result == 'success'/);
+      // This condition has no status function, so GitHub keeps the implicit success() of the needed jobs.
+      if (job.if !== undefined && job.if !== "inputs.language-profile != ''") expect(job.if).toMatch(/needs\.authority\.result == 'success'/);
       expect(job.steps.some(step => step.id === 'publication-entry')).toBe(false);
     }
     const index = job.steps.findIndex(step => step.uses?.startsWith('actions/checkout@') && step.with?.ref === '${{ github.workflow_sha }}');

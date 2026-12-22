@@ -10,12 +10,12 @@ useCases:
     owner: reusable-asset-and-project-config
   - id: quality-execution
     purpose: language profile の format、lint、test、security、structure を実行する。
-    workflows: [quality-gate, release-publication]
+    workflows: [quality-gate, release-publication, asset-release-publication]
     contract: quality-scripts
     owner: language-and-project-adapter
   - id: quality-summary
     purpose: 実施、結果、未実施、判定不能を共通 summary へ集約する。
-    workflows: [quality-gate, release-publication]
+    workflows: [quality-gate, release-publication, asset-release-publication]
     contract: quality-scripts
     owner: reusable-asset-and-provider-adapter
   - id: request-handoff
@@ -25,12 +25,12 @@ useCases:
     owner: reusable-asset-and-provider-adapter
   - id: release-notes-binding
     purpose: release notes 本文、release identity、承認 digest を結合して公開入力を検証する。
-    workflows: [release-publication]
+    workflows: [release-publication, asset-release-publication]
     contract: release-publication-scripts
     owner: reusable-asset
   - id: release-authority-validation
     purpose: request、owner 契約、設定 snapshot、source identity を結合する。
-    workflows: [release-publication]
+    workflows: [release-publication, asset-release-publication]
     contract: release-authority-scripts
     owner: trusted-control
   - id: release-source-identity
@@ -50,7 +50,7 @@ useCases:
     owner: language-and-project-adapter
   - id: release-supplemental-asset-build
     purpose: owner が選択した補助 Release asset を固定 source から生成し、検証済み handoff にする。
-    workflows: [release-publication]
+    workflows: [release-publication, asset-release-publication]
     contract: release-supplemental-asset-build-scripts
     owner: project-owner-adapter
   - id: package-artifact-build
@@ -60,12 +60,12 @@ useCases:
     owner: package-owner-adapter
   - id: handoff-integrity
     purpose: descriptor、manifest、checksum、digest、identity binding を検証する。
-    workflows: [release-publication, package-publication]
+    workflows: [release-publication, asset-release-publication, package-publication]
     contract: handoff-integrity-scripts
     owner: reusable-asset-and-project-adapter
   - id: release-assembly
-    purpose: 完成した platform artifact 集合と、owner が選択した場合の検証済み補助 asset を release handoff にまとめる。
-    workflows: [release-publication]
+    purpose: release-publication は完成した platform artifact 集合と選択済みの公開スキル・検証済み補助 asset を、asset-release-publication は選択済みの公開スキル・検証済み補助 asset だけを、release handoff にまとめる。
+    workflows: [release-publication, asset-release-publication]
     contract: release-assembly-scripts
     owner: trusted-control
   - id: package-availability
@@ -75,7 +75,7 @@ useCases:
     owner: package-owner-adapter
   - id: release-remote-publish-readback
     purpose: 検証済み Release handoff を登録し、同じ identity、version、digest を再観測する。
-    workflows: [release-publication]
+    workflows: [release-publication, asset-release-publication]
     contract: release-publication-scripts
     owner: provider-and-project-adapter
   - id: package-remote-publish-readback
