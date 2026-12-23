@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { stringify } from 'yaml';
 import { loadRegistry } from '../preset-registry.ts';
 import { prepareBootstrapRuntime } from './support/release-request-fixture.mjs';
-import { validateCiPresetCli } from './support/preset-cli.mjs';
+import { providerWithActionStatus, validateCiPresetCli } from './support/preset-cli.mjs';
 import { describe, expect, test } from 'vitest';
 import { supplementalOwnerAdapterEntrypoint, validatePublicationConcurrency, validateReleasePublicationFlow } from '../publication-validation.ts';
 import { resolvePublicationWorkflow } from '../ci-preset-assets.ts';
@@ -105,6 +105,36 @@ describe("contract.ci-preset-assurance.verification", () => {
         ['group', undefined],
       ]) expect(findings({ ...declared, [key]: value }), `${key}: ${value}`).toStrictEqual([`${virtualPath}:concurrency.${key}`]);
     });
+
+    // evidence_role: supplemental
+    // The provider owns the compared workflow, so the drift needs a provider copy; the contract guarantees only the failed status.
+    // integration_id: publication-concurrency-drift
+    test('public preflight applies the publication concurrency check to the selected callee', (t) => {
+      // Arrange
+      const finding = 'publication concurrency group must bind the logical target without run identity';
+      const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+      fs.mkdirSync(path.join(repository, 'tmp'), { recursive: true });
+      const root = fs.mkdtempSync(path.join(repository, 'tmp', 'publication-concurrency-'));
+      t.onTestFinished(() => fs.rmSync(root, { recursive: true, force: true }));
+      const runtimeRoot = providerWithActionStatus(root, {});
+      const callee = path.join(root, 'provider/.github/workflows/ci-release-publication.yml');
+      const consumer = path.join(root, 'consumer');
+      fs.mkdirSync(path.join(consumer, '.github/workflows'), { recursive: true });
+      for (const asset of loadRegistry(createReport()).presets.find(item => item.id === 'release-publication').workflowAssets) {
+        fs.copyFileSync(path.join(repository, asset.source), path.join(consumer, asset.destination));
+      }
+      const preflight = () => validateCiPresetCli({ repoRoot: consumer, presets: ['release-publication'], runtimeRoot });
+      // Act
+      const baseline = preflight();
+      const drifted = parse(fs.readFileSync(callee, 'utf8'));
+      drifted.concurrency.group = '${{ github.run_id }}';
+      fs.writeFileSync(callee, stringify(drifted));
+      const report = preflight();
+      // Assert
+      expect(baseline.mismatches.some(item => item.message === finding)).toBe(false);
+      expect(report.status).toBe('failed');
+      expect(report.mismatches.some(item => item.message === finding)).toBe(true);
+    });
   });
 });
 
@@ -167,6 +197,12 @@ describe("contract.ci-preset-assurance.verification", () => {
         const changed = structuredClone(execution); mutate(changed);
         expect(flow(changed).length, String(mutate)).toBeGreaterThan(0);
       }
+      const toolVersionFindings = (report) => report.mismatches.filter(item => item.path === `${callerAsset.destination}:jobs.publish.with.jq-version`);
+      expect(toolVersionFindings(detected)).toStrictEqual([]);
+      const inexact = structuredClone(caller);
+      inexact.jobs.publish.with['jq-version'] = 'latest';
+      fs.writeFileSync(path.join(root, callerAsset.destination), stringify(inexact));
+      expect(toolVersionFindings(validateCiPresetCli({ repoRoot: root }))).toHaveLength(1);
       const qualityFindings = (report) => [...report.mismatches, ...report.missingSettings].filter(item => /quality adapter|CI_UV_VERSION|standard bundle/.test(item.message));
       expect(qualityFindings(detected)).toStrictEqual([]);
       caller.jobs.publish.with['language-profile'] = 'python';

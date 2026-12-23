@@ -339,7 +339,7 @@ describe("publication-validation", () => {
       const asset = preset.workflowAssets.find(item => item.id === 'release-publication-caller');
       const caller = parse(fs.readFileSync(path.join(repository, 'workflows/release/release-publication-caller.yml'), 'utf8'));
       Object.assign(caller.jobs.publish.with, {
-        runner: 'ubuntu-24.04', 'language-profile': 'rust', 'release-implementation': 'rust-cli-release',
+        'jq-version': '1.7.1', runner: 'ubuntu-24.04', 'language-profile': 'rust', 'release-implementation': 'rust-cli-release',
         'standard-bundle-id': 'rust-cargo-quality', 'adapter-descriptor': '', 'platform-manifest': '.ci/platform-manifest.yml',
         supplemental_release_asset_enabled: false, supplemental_release_asset_owner_contract: '__unset__',
         supplemental_release_asset_implementation: 'owner-adapter', supplemental_release_asset_config_path: '__unset__',
@@ -381,6 +381,8 @@ describe("publication-validation", () => {
         value => { value.jobs.publish.with.runner = '${{ github.event.workflow_run.head_branch }}'; },
         value => { value.jobs.publish.with['release-implementation'] = '${{ inputs.implementation }}'; },
         value => { value.jobs.publish.with['jq-version'] = '${{ github.event.workflow_run.head_branch }}'; },
+        value => { value.jobs.publish.with['jq-version'] = 'latest'; },
+        value => { value.jobs.publish.with['jq-version'] = ''; },
         value => { value.jobs.publish.with.supplemental_release_asset_enabled = '${{ inputs.enabled }}'; },
         value => { value.jobs.publish.with.supplemental_release_asset_owner_contract = '${{ inputs.contract }}'; },
         value => { value.jobs.publish.with.undeclared = 'value'; },
@@ -452,6 +454,8 @@ describe("publication-validation", () => {
         value => { value.jobs.publish.with.runner = '${{ github.event.workflow_run.head_branch }}'; },
         value => { value.jobs.publish.with['gh-version'] = '${{ inputs.tool }}'; },
         value => { value.jobs.publish.with['jq-version'] = false; },
+        value => { value.jobs.publish.with['jq-version'] = 'latest'; },
+        value => { value.jobs.publish.with['gh-version'] = '2.65'; },
         value => { value.jobs.publish.with.undeclared = 'value'; },
         value => { value.jobs.prepare.with.runner = '${{ github.event.workflow_run.head_branch }}'; },
         value => { value.jobs.prepare.with.runner = 'ubuntu-latest'; },

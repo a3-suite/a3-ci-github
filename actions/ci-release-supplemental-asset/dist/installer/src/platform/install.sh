@@ -190,7 +190,10 @@ cleanup() {
   if [[ -n "$old_release_dir" && -d "$old_release_dir" ]]; then
     if ((committed == 1)); then rm -rf "$old_release_dir" || cleanup_failed "previous release cleanup"
     else
-      if [[ -d "$old_release" ]]; then mv "$old_release" "$RELEASE_PATH" || rollback_failed "previous release restore"; fi
+      # 配置先が残っていると mv は旧 release をその中へ移して成功するため、復元の失敗として扱う。
+      if [[ -d "$old_release" ]]; then
+        { [[ ! -e "$RELEASE_PATH" ]] && mv "$old_release" "$RELEASE_PATH"; } || rollback_failed "previous release restore"
+      fi
       if [[ ! -e "$old_release" ]]; then rmdir "$old_release_dir" || cleanup_failed "previous release cleanup"; fi
     fi
   fi

@@ -157,6 +157,10 @@ const assertPublicationReadback = (publicationSteps) => {
   const verifyIndex = publicationSteps.findIndex(step => step.id === 'verify_publication');
   expect(publishIndex).toBeGreaterThanOrEqual(0);
   expect(verifyIndex).toBeGreaterThan(publishIndex);
+  for (const index of [publishIndex, verifyIndex]) {
+    expect(publicationSteps[index].if, publicationSteps[index].id).toBeUndefined();
+    expect(publicationSteps[index]['continue-on-error'] ?? false, publicationSteps[index].id).toBe(false);
+  }
   const writeDirectory = publicationSteps[publishIndex].with['write-output-directory'];
   expect(publicationSteps[verifyIndex].uses).toMatch(new RegExp(`/ci-release-publication-verifier@${actionRef}$`));
   expect(publicationSteps[verifyIndex].with).toMatchObject({

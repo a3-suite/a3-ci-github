@@ -370,6 +370,9 @@ def main() -> int:
             reason = "process-start-failed" if error.filename in {"bash", "sh", "powershell", POSIX_SHELL} else "installer-input-invalid"
         elif isinstance(error, subprocess.SubprocessError):
             reason = "process-failed"
+            # The installer names its own cleanup failures on stderr; only the fact is safe to forward.
+            if re.search(r"^cleanup failed \(", str(getattr(error, "stderr", None) or ""), re.MULTILINE):
+                error.installer_cleanup_failed = True
         diagnostic = {"phase": phase, "sanitized-reason": reason}
         if isinstance(error, InstallerDiagnosticError):
             diagnostic["comparison"] = error.comparison

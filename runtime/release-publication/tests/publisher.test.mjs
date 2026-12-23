@@ -298,12 +298,18 @@ describe("GithubPublisherClient", () => {
     const filename = path.join(state.options.handoffRoot, 'assets', state.f.name);
     const timeout = vi.spyOn(AbortSignal, 'timeout');
     t.onTestFinished(() => timeout.mockRestore());
-    const client = new GithubPublisherClient('token', async (_url, { method }) => new Response('{"id":42}', { status: method === 'POST' ? 201 : 200 }));
+    const signals = [];
+    const client = new GithubPublisherClient('token', async (_url, { method, signal }) => {
+      signals.push(signal);
+      return new Response('{"id":42}', { status: method === 'POST' ? 201 : 200 });
+    });
     // Act
     await client.create(state.f.identity, 'approved notes');
-    await client.upload(state.f.identity, '42', { ...state.assembly.assets[0], size: 2 * 1024 ** 3 }, filename);
+    for (const size of [4 * 1024 ** 2, 2 * 1024 ** 3]) await client.upload(state.f.identity, '42', { ...state.assembly.assets[0], size }, filename);
     await client.finalize(state.f.identity, '42');
     // Assert
-    expect(timeout.mock.calls).toStrictEqual([[30_000], [542_000], [30_000]]);
+    expect(timeout.mock.calls).toStrictEqual([[30_000], [31_000], [542_000], [30_000]]);
+    expect(signals).toHaveLength(4);
+    for (const [index, { value }] of timeout.mock.results.entries()) expect(signals[index], String(index)).toBe(value);
   });
 });

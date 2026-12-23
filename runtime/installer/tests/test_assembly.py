@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -74,6 +75,15 @@ class StandardAssemblyTest(unittest.TestCase):
                 diagnostic = json.loads(output.getvalue())
                 self.assertEqual(diagnostic, {"phase": "assemble", "sanitized-reason": reason})
                 self.assertNotIn("synthetic-secret", output.getvalue())
+
+    # test_level: unit
+    # target_id: assembly.main()
+    def test_main_reports_installer_cleanup_failure_without_its_output(self) -> None:
+        error = subprocess.CalledProcessError(2, ["sh"], stderr="synthetic-secret\ncleanup failed (temporary work): synthetic-secret\n")
+        with patch.object(assembly, "run", side_effect=error), patch.object(sys, "stdin", io.StringIO('{"operation":"assemble"}')), patch.object(sys, "stderr", io.StringIO()) as output:
+            self.assertEqual(assembly.main(), 1)
+        self.assertEqual(json.loads(output.getvalue()), {"phase": "assemble", "sanitized-reason": "process-failed",
+                                                         "cleanup": {"status": "failed", "temporary-state": "unknown"}})
 
     # test_level: integration
     # integration_id: provider-assembly-cleanup
@@ -190,6 +200,13 @@ class StandardAssemblyTest(unittest.TestCase):
             request = {"releasePlatforms": release_platforms, "sourceRoot": str(root), "configPath": str(root / "assembly.json"), "authority": {"source_sha": test_runtime_installer.REVISION, "version": "1.0.0", "tag": "v1.0.0", "publication": {"repository": "example-org/example-app"}}, "assemblyId": "assembly-1", "providerRevision": "a" * 40, "standardBuildRoot": str(standard), "outputDirectory": str(output), "operation": "build-platform"}
             result = self._run_provider(request)
             self.assertEqual(result.returncode, 0, result.stderr)
+            failing_path = f"{test_runtime_installer.fail_temporary_work_removal(root)}:{os.environ['PATH']}"
+            with patch.dict(os.environ, {"PATH": failing_path}):
+                attempt = self._run_provider({**request, "outputDirectory": str(root / "failed-cleanup")})
+            self.assertEqual(attempt.returncode, 1, attempt.stderr)
+            self.assertEqual(json.loads(attempt.stderr), {"phase": "build-platform", "sanitized-reason": "process-failed",
+                                                          "cleanup": {"status": "failed", "temporary-state": "unknown"}})
+            self.assertFalse((root / "failed-cleanup/platform-record.json").exists())
             build_path = standard / "asset-manifest.json"
             for index, (field, value) in enumerate([("version", "2.0.0"), ("platform_id", "other-release"), ("platform_target", "unsupported"), ("assets", []), ("assets", [{**build["assets"][0], "sha256": "0" * 64}])]):
                 with self.subTest(build_field=field, index=index):

@@ -950,7 +950,7 @@ describe("workflow-contracts", () => {
 describe("workflow-contracts", () => {
   describe("asset-release-publication-workflow-contract", () => {
     const publication = read('.github/workflows/ci-asset-release-publication.yml');
-    const { concurrency, permissions, jobs } = yaml.parse(publication);
+    const { concurrency, env, permissions, jobs } = yaml.parse(publication);
     const evaluate = (condition, results, inputs, cancelled = false) => runInNewContext(
       condition.trim().slice(3, -2).replace(/(needs|inputs)\.([a-zA-Z0-9_-]+)/g, "$1['$2']"),
       { needs: Object.fromEntries(Object.entries(results).map(([id, result]) => [id, { result }])), inputs, cancelled: () => cancelled },
@@ -1055,8 +1055,11 @@ describe("workflow-contracts", () => {
       // Assert
       expect(jqSteps.map(step => step.uses.match(/actions\/([^@]+)@/)[1])).toStrictEqual(['ci-jq-provisioner', 'ci-github-toolchain-verifier']);
       expect(jqSteps[1].with.mode).toBe('jq');
+      expect(env.CI_JQ_VERSION).toBe('${{ inputs.jq-version }}');
+      expect(jobs.quality.env?.CI_JQ_VERSION).toBeUndefined();
       for (const step of jqSteps) {
         expect(step.if).toBe("env.CI_JQ_VERSION != ''");
+        expect(step.env?.CI_JQ_VERSION).toBeUndefined();
         expect(step.with['jq-version']).toBe('${{ env.CI_JQ_VERSION }}');
       }
     });
@@ -1219,6 +1222,9 @@ describe("workflow-contracts", () => {
           expect(typeof bound[name]).toBe(input.type);
         }
       }
+      const ownerPublish = providerDefinition.jobs.publish.steps.find(step => step.name === 'Publish verified package handoff');
+      expect(ownerPublish.if).toBeUndefined();
+      expect(ownerPublish['continue-on-error'] ?? false).toBe(false);
       expect(JSON.stringify(providerDefinition.env ?? {})).not.toContain('PACKAGE_REGISTRY_TOKEN');
       for (const job of Object.values(providerDefinition.jobs)) {
         for (const bindings of [job.env, job.with, job.secrets]) expect(JSON.stringify(bindings ?? {})).not.toContain('PACKAGE_REGISTRY_TOKEN');
@@ -1729,6 +1735,11 @@ describe("workflow-contracts", () => {
           /"reason"/,
         ]);
         expect(summary).not.toMatch(/secrets(?:\.|\s*\[)/);
+        const summaryIndex = jobs[summaryId].steps.findIndex(step => step.uses?.includes('/ci-quality-summary@'));
+        const summaryStep = jobs[summaryId].steps[summaryIndex];
+        // A step after others needs always() to survive their failure.
+        expect(summaryStep.if, relative).toBe(summaryIndex === 0 ? undefined : 'always()');
+        expect(summaryStep['continue-on-error'] ?? false, relative).toBe(false);
 
         if (summaryId === 'platform-summary' && relative === '.github/workflows/ci-quality-platforms.yml') {
           expect(jobs[summaryId].env).toMatchObject({

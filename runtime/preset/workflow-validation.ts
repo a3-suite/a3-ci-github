@@ -17,6 +17,7 @@ const MINUTE_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z$/;
 
 const PLACEHOLDER = /<[A-Za-z][A-Za-z0-9._-]*>/;
 const JQ_VERSION = /^\d+\.\d+(?:\.\d+)?$/;
+const GH_VERSION = /^\d+\.\d+\.\d+$/;
 // Inputs every profile shares stay in the caller; the matrix carries only per-profile inputs.
 const SHARED_QUALITY_INPUTS = new Set(['runner', 'docs-only-patterns']);
 const QUALITY_PRESETS = new Set(['quality-gate', 'quality-gate-profiles']);
@@ -867,6 +868,14 @@ const inspectWorkflowAsset = (
       if (!isStaticRunner(runner)) add(report.mismatches, {
         path: `${asset.destination}:jobs.publish.with.runner`, message: 'publication runner must be a static versioned label', settingLocation: asset.destination,
       });
+      for (const [name, pattern] of [['gh-version', GH_VERSION], ['jq-version', JQ_VERSION]] as const) {
+        const version = map(call.with)[name];
+        if (typeof version !== 'string' || pattern.test(version)
+          || version === '' && map(definitions[name]).required !== true) continue;
+        add(report.mismatches, {
+          path: `${asset.destination}:jobs.publish.with.${name}`, message: 'publication tool version must be an exact version, or empty when optional', settingLocation: asset.destination,
+        });
+      }
       const virtualAsset = { id: executionId, destination: `.github/workflows/${executionId}.yml`, source: publication.source };
       parsed.set(virtualAsset.destination, execution);
       const provider = map(parseYaml(fs.readFileSync(canonicalSourcePath(publication.source, SKILL_ROOT), 'utf8'), publication.source, report));

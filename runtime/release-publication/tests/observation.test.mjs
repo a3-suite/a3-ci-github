@@ -342,11 +342,12 @@ describe('safe release diagnostics', () => {
     });
     // Act
     await client.json('/repos/owner/project');
-    await expect(client.assetDigest('/repos/owner/project/releases/assets/1', 2 * 1024 ** 3)).rejects.toThrow('checksum-mismatch');
+    for (const size of [4 * 1024 ** 2, 2 * 1024 ** 3]) await expect(client.assetDigest('/repos/owner/project/releases/assets/1', size)).rejects.toThrow('checksum-mismatch');
     // Assert
-    expect(timeout.mock.calls).toStrictEqual([[30_000], [542_000]]);
-    expect(signals).toHaveLength(3);
-    expect(signals[2]).toBe(signals[1]);
+    expect(timeout.mock.calls).toStrictEqual([[30_000], [31_000], [542_000]]);
+    const [json, small, large] = timeout.mock.results.map(({ value }) => value);
+    expect(signals).toHaveLength(5);
+    for (const [index, signal] of [json, small, small, large, large].entries()) expect(signals[index], String(index)).toBe(signal);
   });
   // integration_id: release-publication-diagnostic-safety
   test('body timeouts retain response correlation for JSON and asset readback', async () => {
@@ -411,6 +412,24 @@ describe('safe release diagnostics', () => {
         expect(diagnostic.operation).toBe('asset-readback');
         expect(diagnostic['sanitized-reason']).toBe(location === null ? 'redirect-missing' : location === accepted ? 'network-failed' : 'redirect-invalid');
         expect(message).not.toContain('secret');
+        return true;
+      });
+    }
+  });
+
+  // integration_id: release-publication-diagnostic-safety
+  test('asset readback failures at the redirect target keep the request ID of the API response', async () => {
+    const failures = [
+      [() => { throw new TypeError('fetch failed'); }, 'unavailable', 'network-failed'],
+      [() => new Response(null, { status: 403 }), 403, 'provider-read-failed'],
+      [() => new Response(new ReadableStream({ start(controller) { controller.error(new Error('synthetic-secret')); } })), 200, 'response-read-failed'],
+    ];
+    for (const [respond, status, reason] of failures) {
+      const client = new GithubReadOnlyClient('synthetic-secret', async (url) => new URL(url).hostname === 'api.github.com'
+        ? new Response(null, { status: 302, headers: { location: 'https://release-assets.githubusercontent.com/asset', 'x-github-request-id': 'safe:123' } }) : respond());
+      await expect(client.assetDigest('/repos/owner/project/releases/assets/1', 1)).rejects.toSatisfy((error) => {
+        const diagnostic = JSON.parse(releaseErrorMessage(error).slice('remote-state-unknown:'.length));
+        expect(diagnostic).toMatchObject({ 'http-status': status, 'request-id': 'safe:123', 'sanitized-reason': reason });
         return true;
       });
     }
