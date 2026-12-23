@@ -2,7 +2,7 @@ import { FailureContext } from '../../../runtime/diagnostics/failure.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import { loadAssembly, observeBefore, observeReadback, observeAssets, verifyCreatedRelease, GithubReadOnlyClient, remoteId, repositoryEndpoint } from '../../../runtime/release-publication/observation';
+import { loadAssembly, observeBefore, observeReadback, observeAssets, verifyCreatedRelease, GithubReadOnlyClient, remoteId, repositoryEndpoint, transferTimeoutMs } from '../../../runtime/release-publication/observation';
 import type { ObservationOptionsType, ReadOnlyClientType } from '../../../runtime/release-publication/observation';
 import type { AssetType, ReleaseIdentityType, ReceiptType } from '../../../runtime/release-publication/schema';
 import { validateEvidence } from '../../../runtime/release-publication/schema';
@@ -113,7 +113,7 @@ export class GithubPublisherClient extends GithubReadOnlyClient implements Publi
     const host = binarySize === undefined ? 'api.github.com' : 'uploads.github.com';
     let response: Response;
     try {
-      response = await this.writeFetcher(`https://${host}${endpoint}`, { method, body, redirect: 'error', signal: AbortSignal.timeout(LIMITS.timeoutMs),
+      response = await this.writeFetcher(`https://${host}${endpoint}`, { method, body, redirect: 'error', signal: AbortSignal.timeout(binarySize === undefined ? LIMITS.timeoutMs : transferTimeoutMs(binarySize)),
         headers: { authorization: `Bearer ${this.writeToken}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28',
           'content-type': binarySize === undefined ? 'application/json' : 'application/octet-stream', ...(binarySize === undefined ? {} : { 'content-length': String(binarySize) }) },
         ...(binarySize === undefined ? {} : { duplex: 'half' }),

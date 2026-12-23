@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { test, describe, expect } from 'vitest';
+import { test, describe, expect, vi } from 'vitest';
 import { holdProcessOutput } from '../../../tests/support/hold-process-output.mjs';
 import { fixture, remoteClient, preObservationFixture } from './fixtures.mjs';
 import { publishRelease, GithubPublisherClient } from '../../../actions/ci-release-publisher/src/publisher.ts';
@@ -286,5 +286,24 @@ describe("publisher", () => {
         }
       }
     });
+  });
+});
+
+describe("GithubPublisherClient", () => {
+  // integration_id: release-publisher-partial-failure
+  // evidence_role: supplemental
+  test('asset upload time limit grows with the asset size while other writes keep the fixed limit', async (t) => {
+    // Arrange
+    const state = await setup(t);
+    const filename = path.join(state.options.handoffRoot, 'assets', state.f.name);
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    t.onTestFinished(() => timeout.mockRestore());
+    const client = new GithubPublisherClient('token', async (_url, { method }) => new Response('{"id":42}', { status: method === 'POST' ? 201 : 200 }));
+    // Act
+    await client.create(state.f.identity, 'approved notes');
+    await client.upload(state.f.identity, '42', { ...state.assembly.assets[0], size: 2 * 1024 ** 3 }, filename);
+    await client.finalize(state.f.identity, '42');
+    // Assert
+    expect(timeout.mock.calls).toStrictEqual([[30_000], [542_000], [30_000]]);
   });
 });

@@ -26,6 +26,9 @@ export const draftVisibilityFailure = (repository: Record<string, unknown>, iden
 const observationAttempts = 3;
 const observationDelayMs = 1000;
 const assetReadbackConcurrency = 3;
+const minimumTransferBytesPerSecond = 4194304;
+// The limit covers the whole body, so a fixed value would reject large assets that are still progressing.
+export const transferTimeoutMs = (size: number): number => LIMITS.timeoutMs + Math.ceil(size / minimumTransferBytesPerSecond * 1000);
 const remoteRecord = async (client: ReadOnlyClientType, endpoint: string): Promise<Record<string, unknown>> => {
   const value = await client.json(endpoint);
   if (!record(value)) remoteFailure(endpoint, 'response', 'response-shape-invalid', client.responseMetadata?.(endpoint));
@@ -118,12 +121,15 @@ export class GithubReadOnlyClient implements ReadOnlyClientType {
   responseMetadata(endpoint: string, value?: object): ResponseMetadataType | undefined {
     return value ? this.recordResponses.get(value) : this.responses.get(endpoint.split('?')[0]);
   }
-  async request(endpoint: string, binary = false): Promise<Response> {
+  async request(endpoint: string, binarySize?: number): Promise<Response> {
+    const binary = binarySize !== undefined;
+    // One signal spans the redirect so that a readback never gets its limit twice.
+    const signal = AbortSignal.timeout(binary ? transferTimeoutMs(binarySize) : LIMITS.timeoutMs);
     if (!endpoint.startsWith('/repos/') || /[\r\n\0]/.test(endpoint)) fail('endpoint-invalid');
     let response;
     try {
       response = await this.fetcher(`https://api.github.com${endpoint}`, {
-        method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(LIMITS.timeoutMs),
+        method: 'GET', redirect: 'manual', signal,
         headers: { authorization: `Bearer ${this.token}`, accept: binary ? 'application/octet-stream' : 'application/vnd.github+json', 'x-github-api-version': '2022-11-28' },
       });
       if (binary && response.status === 302) {
@@ -132,7 +138,7 @@ export class GithubReadOnlyClient implements ReadOnlyClientType {
         let redirect: URL;
         try { redirect = new URL(location); } catch { return remoteFailure(endpoint, 'response', 'redirect-invalid', response, binary); }
         if (redirect.protocol !== 'https:' || redirect.hostname !== 'release-assets.githubusercontent.com' || redirect.username || redirect.password || redirect.port) remoteFailure(endpoint, 'response', 'redirect-invalid', response, binary);
-        response = await this.fetcher(redirect, { method: 'GET', redirect: 'error', signal: AbortSignal.timeout(LIMITS.timeoutMs) });
+        response = await this.fetcher(redirect, { method: 'GET', redirect: 'error', signal });
       }
       if (response.status !== 200) {
         remoteFailure(endpoint, 'request', 'provider-read-failed', response, binary);
@@ -176,7 +182,7 @@ export class GithubReadOnlyClient implements ReadOnlyClientType {
     return remoteFailure(endpoint, 'inventory', 'pagination-limit', this.responseMetadata(endpoint));
   }
   async assetDigest(endpoint: string, size: number): Promise<string> {
-    const response = await this.request(endpoint, true);
+    const response = await this.request(endpoint, size);
     if (!response.body) remoteFailure(endpoint, 'response', 'response-empty', response, true);
     const { createHash } = await import('node:crypto');
     const hash = createHash('sha256');

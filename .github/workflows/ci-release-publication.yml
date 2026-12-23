@@ -125,6 +125,7 @@ env:
 jobs:
   authority:
     runs-on: ${{ inputs.runner }}
+    timeout-minutes: 15
     permissions:
       actions: read
       contents: read
@@ -222,6 +223,7 @@ jobs:
   source-gate:
     needs: authority
     runs-on: ${{ inputs.runner }}
+    timeout-minutes: 15
     permissions:
       actions: read
       contents: read
@@ -440,6 +442,7 @@ jobs:
         ((!inputs.supplemental_release_asset_enabled || inputs.supplemental_release_asset_implementation == 'standard-installer') && needs.supplemental-asset.result == 'skipped'))
       }}
     runs-on: ${{ inputs.runner }}
+    timeout-minutes: 60
     permissions:
       actions: read
       contents: read
@@ -551,6 +554,9 @@ jobs:
         needs.assemble.result == 'success'
       }}
     runs-on: ${{ inputs.runner }}
+    # One upload and three readbacks of the maximum total asset size take about 137 minutes at the minimum transfer rate.
+    # The handoff download, verification and request latency share the rest, so completion of the largest release is not guaranteed.
+    timeout-minutes: 180
     permissions:
       actions: read
       contents: write
@@ -642,6 +648,7 @@ jobs:
     needs: [authority, source-gate, quality, build, supplemental-asset, assemble, publish]
     if: always()
     runs-on: ${{ inputs.runner }}
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:

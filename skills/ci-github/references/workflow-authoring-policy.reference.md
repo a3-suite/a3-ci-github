@@ -40,6 +40,7 @@
 - publish / deploy は `cancel-in-progress: false` と `queue: max` を併用し、provider の queue 上限内では実行中・待機中の run を置換しない。上限超過で provider が待機 run をキャンセルした場合は、その run を未実施として扱い成功へ読み替えない。
 - publish の group は workflow、repository、および対象を持つ場合は target identity を含め、commit SHA と run ID を含めない。
 - `queue: max` と `cancel-in-progress: true` は併用しない。
+- `queue: max` で直列化する publish の再利用 workflow では、停止した job が後続の公開を待たせ続けないよう、固定処理だけを実行する job に `timeout-minutes` を設定する。owner の adapter、build、品質検証を実行する job は、所要時間を provider が決められないため対象外とする。
 - `queue` を提供しない provider 版では、待機 run を置換しない契約を満たせないため publish を開始しない。
 
 ## 事前確認

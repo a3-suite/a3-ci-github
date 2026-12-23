@@ -129,6 +129,7 @@ jobs:
     needs: publish
     if: always()
     runs-on: ${{ inputs.runner }}
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:

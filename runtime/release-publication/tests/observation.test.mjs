@@ -330,6 +330,25 @@ describe('safe release diagnostics', () => {
     });
   });
   // integration_id: release-publication-diagnostic-safety
+  test('asset readback time limit grows with the asset size while JSON reads keep the fixed limit', async (t) => {
+    // Arrange
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    t.onTestFinished(() => timeout.mockRestore());
+    const signals = [];
+    const client = new GithubReadOnlyClient('token', async (url, { signal }) => {
+      signals.push(signal);
+      return new URL(url).hostname === 'api.github.com' && String(url).includes('/assets/')
+        ? new Response(null, { status: 302, headers: { location: 'https://release-assets.githubusercontent.com/asset' } }) : new Response('{}');
+    });
+    // Act
+    await client.json('/repos/owner/project');
+    await expect(client.assetDigest('/repos/owner/project/releases/assets/1', 2 * 1024 ** 3)).rejects.toThrow('checksum-mismatch');
+    // Assert
+    expect(timeout.mock.calls).toStrictEqual([[30_000], [542_000]]);
+    expect(signals).toHaveLength(3);
+    expect(signals[2]).toBe(signals[1]);
+  });
+  // integration_id: release-publication-diagnostic-safety
   test('body timeouts retain response correlation for JSON and asset readback', async () => {
     for (const binary of [false, true]) {
       const client = new GithubReadOnlyClient('synthetic-secret', async () => new Response(new ReadableStream({

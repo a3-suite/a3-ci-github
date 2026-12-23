@@ -2,6 +2,8 @@ import { resolveConfigSnapshot } from '../actions/ci-config-snapshot/src/snapsho
 import { classifyPaths, createDocsOnlyMatcher } from '../actions/ci-change-scope/src/scope.ts';
 import { existsSync, globSync, readFileSync, mkdirSync, mkdtempSync, writeFileSync, rmSync, renameSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { LIMITS } from '../runtime/release-publication/io.ts';
+import { transferTimeoutMs } from '../runtime/release-publication/observation.ts';
 import yaml from 'yaml';
 import { checkActionReferences, checkProviderReferences, checkRepository, registryPath, repositorySnapshot } from '../runtime/repository/check-provider-references.mjs';
 import { verifyActionReferenceContracts } from '../runtime/repository/verify-action-reference-contracts.mjs';
@@ -1023,6 +1025,25 @@ describe("workflow-contracts", () => {
         'cancel-in-progress': false,
         queue: 'max',
       });
+    });
+
+    // evidence_role: supplemental
+    // Time limits keep a stalled job from holding the serialized queue; jobs that run owner commands have no provider-known duration.
+    // integration_id: asset-release-publication-workflow-contract
+    test('serialized publication workflows limit the time of every job without owner commands', () => {
+      // Arrange
+      const limits = (name) => Object.fromEntries(Object.entries(yaml.parse(read(`.github/workflows/ci-${name}.yml`)).jobs)
+        .map(([id, job]) => [id, job['timeout-minutes']]));
+      // Assert
+      expect(limits('release-publication')).toStrictEqual({
+        authority: 15, 'source-gate': 15, quality: undefined, build: undefined, 'supplemental-asset': undefined, assemble: 60, publish: 180, summary: 10,
+      });
+      expect(limits('asset-release-publication')).toStrictEqual({
+        authority: 15, quality: undefined, 'supplemental-asset': undefined, assemble: 60, publish: 180, summary: 10,
+      });
+      expect(limits('package-publication')).toStrictEqual({ publish: undefined, summary: 10 });
+      // One upload and three readbacks of the maximum total size.
+      expect(180 * 60_000).toBeGreaterThan(4 * transferTimeoutMs(LIMITS.totalBytes));
     });
 
     // evidence_role: supplemental
