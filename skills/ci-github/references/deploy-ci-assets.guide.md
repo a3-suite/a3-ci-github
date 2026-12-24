@@ -101,7 +101,7 @@ node "{download-dir}/fetch-a3-ci-github.mjs" plan \
   --repo-root "{project-root}"
 ```
 
-`quality-gate-profiles` プリセットでは、profile ごとの入力を `quality-profiles` にmapの配列として渡す。各mapのkeyと必須入力は`references/configure-ci-preset.guide.md`の複数 language profile の節に従う。
+`quality-gate-profiles` プリセットでは、profile ごとの入力を `quality-profiles` にmapの配列として渡す。各mapのkeyと必須入力は`references/configure-additional-quality.guide.md`の「複数の language profile を1つの caller で検証する場合」に従う。
 
 ```bash
 node "{download-dir}/fetch-a3-ci-github.mjs" plan \

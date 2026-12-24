@@ -84,7 +84,7 @@ internalStages:
     reason: publish 前 handoff の一部であり、単独では公開保証にならないから。
 exceptions:
   - id: fork-untrusted-pr
-    appliesTo: [quality-gate]
+    appliesTo: [quality-gate, quality-gate-profiles]
     decision: secrets と write 権限を与えず、source を data として検証する。
   - id: approval-expired
     appliesTo: [release-request, release-publication, asset-release-publication]
@@ -124,7 +124,7 @@ exceptions:
       必須処理を開始または継続できない事実、または処理完了後も証拠が不足・曖昧な事実を記録し、
       mutable な代替へ切り替えない。監査 status は auditBoundary の owner へ委譲する。
   - id: cancel-skip-required-check-missing
-    appliesTo: [quality-gate, release-publication, asset-release-publication]
+    appliesTo: [quality-gate, quality-gate-profiles, release-publication, asset-release-publication]
     decision: >-
       workflow runtime の summary には未実施と理由を記録し、未実施を成功へ読み替えない。
       条件または owner 契約により実行対象外のジョブは `対象外` として理由付きで記録し、required check の判定から除外する。

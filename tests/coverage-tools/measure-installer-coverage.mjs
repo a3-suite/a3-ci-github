@@ -30,7 +30,7 @@ export const runInstallerCoverage = (value, execute = spawnSync) => {
   mkdirSync(path.dirname(output), { recursive: true });
   // A fresh acquisition prevents a previous failed or successful run from satisfying this run.
   mkdirSync(output);
-  executeCoverage(output, [['run', '-m', 'unittest', 'discover', '-s', 'runtime/installer/tests', '-p', 'test_*.py']], execute);
+  executeCoverage(output, [['run', 'runtime/installer/tests/run_shards.py']], execute);
   writeFileSync(path.join(output, 'regression-passed.json'), JSON.stringify({ output }), { flag: 'wx' });
 };
 

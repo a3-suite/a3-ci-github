@@ -144,7 +144,7 @@ a3-lintは外部Action固定、runner、immutable image、untrusted式、権限�
 CI runtime依存など単一workflowの一般規則を検査する。canonical構造比較はpreflightだけに置き、
 同じ規則をLuaへ複製しない。
 
-導入・更新・監査時は、ci-githubスキルのrule assetを直接選択して実行する。一時状態は `{project-root}/.a3-skills/ci-github/` へ分離し、cache は無効化する。
+導入・更新・監査時は、取得・検証したdistributionの`lint-rules/`にある規則を選択して実行する。一時状態は `{project-root}/.a3-skills/ci-github/` へ分離し、cache は無効化する。
 
 ```bash
 a3-lint lint "{project-root}/.github/workflows" \
@@ -181,7 +181,7 @@ a3-lint lint "{project-root}/.ci/README.md" \
   --fail-on error
 ```
 
-rule assetは導入元スキルから監査時に読み、コピー先workflowや`.ci/`から参照しない。warningは一般規則の診断として確認し、canonical構造からの逸脱を停止する責務はpreflightに置く。YAML規則はproviderの正式能力`fact:yaml_structure:v1`を必須とする。a3-lint 0.8.0以降を使う。共有helperは検証済み配布rootからlibとして参照し、rule収集から除外する。JS/TS用CLI規則とMarkdown規則をYAML実行へ混在させない。
+規則は上記のdistributionから導入・更新・監査時だけ読み、コピー先workflowや`.ci/`から参照しない。warningは一般規則の診断として確認し、canonical構造からの逸脱を停止する責務はpreflightに置く。YAML規則はproviderの正式能力`fact:yaml_structure:v1`を必須とする。a3-lint 0.8.0以降を使う。共有helperは検証済み配布rootからlibとして参照し、rule収集から除外する。JS/TS用CLI規則とMarkdown規則をYAML実行へ混在させない。
 
 `asset-release-publication`はcallerの配置先を`release-publication`と共有する。配置済みcallerが呼ぶ公開calleeでどちらのプリセットかを判定し、両方を選択した場合は失敗にする。calleeは`assetReleasePublicationReusableWorkflow`と照合し、製品build jobを持たないこと、language profile指定時だけのquality、補助assetの空build root、公開runを置換しない`concurrency`を検査する。
 

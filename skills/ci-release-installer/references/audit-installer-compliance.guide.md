@@ -75,7 +75,7 @@
 ## action / 停止要否
 - `fix-now`: 正解が一意で、project SSOT、coverage matrix、fixture baseline、asset 組立証跡契約のいずれかに照らして局所修正できる。停止不要。
 - `stop`: 契約と実装のどちらを真にするか、project override が bounded かどうか、または runtime-script 監査結果の解釈を判断できない場合。停止して確認する。
-- `handoff`: runtime-script スキル、ci スキル、secret-management スキル、project SSOT など installer 外の owner で直す必要がある場合。停止して責務者へ戻す。
+- `handoff`: runtime-script スキル、ci-github スキル、secret-management スキル、project SSOT など installer 外の owner で直す必要がある場合。停止して責務者へ戻す。
 - `observe`: finding ではない未確認範囲、将来確認、project detail の記録。停止不要。
 - `blocker` は `stop` または `fix-now` に限る。正解が一意で局所修正できない blocker は停止する。
 - `major` は `fix-now`、`stop`、`handoff` のいずれかへ分類し、証跡不足であっても `observe` に落とさない。

@@ -12,7 +12,7 @@
 
 | `gate_id` | 定義節 | 適用条件 | 実行入口 | status 写像 |
 | --- | --- | --- | --- | --- |
-| `provider-references` | provider固定参照ゲート | staged snapshotに`.github/workflows/`、`actions/`、provider pin registry、または本ゲート実装の変更が含まれる | provider固定参照ゲートの「実行」 | provider固定参照ゲートの「終了条件」 |
+| `provider-references` | provider固定参照ゲート | staged snapshotに`.github/workflows/`、`workflows/`、`actions/`、provider pin registry、または本ゲート実装の変更が含まれる | provider固定参照ゲートの「実行」 | provider固定参照ゲートの「終了条件」 |
 | `fixed-reference-order` | 固定参照更新順序ゲート | staged snapshotにAction、Actionへ組み込む共有runtime、canonical workflow、provider callee、またはpreset registryの実装・接続・公開参照変更が含まれる | 固定参照更新順序ゲートの「確認（手動）」 | 固定参照更新順序ゲートの「終了条件」 |
 
 ## 共通 git への返却
@@ -70,7 +70,3 @@ node {project-root}/runtime/repository/check-provider-references.mjs --staged --
 
 ### 再実行条件
 - staged snapshot、参照先SHA、または根拠にした公開・Hosted受入状態が変わった場合は結果を失効させ、影響範囲を再確認する。
-
-## 直前実行証拠の共通採用条件
-- 共通採用条件は git スキルのコミットフローに委譲し、本書では再定義しない。
-- 本書では、各ゲートに固有の追加条件だけを定義する。

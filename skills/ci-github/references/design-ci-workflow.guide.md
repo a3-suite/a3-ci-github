@@ -9,7 +9,7 @@
 まず `references/ci-workflow-use-cases.reference.yml` で通常経路と例外経路を確認し、次に `references/ci-preset-contracts.reference.yml` の入出力契約を適用する。その workflow が使用する script は `references/ci-script-use-cases.reference.yml` と `references/ci-script-contracts.reference.yml` で対応と契約を確定する。
 
 1. workflow のユースケースと外部副作用を選ぶ。
-2. ユースケースに対応する `quality-gate`、`release-request`、`release-publication`、`asset-release-publication`、`package-publication` を選ぶ。
+2. ユースケースに対応する `quality-gate`（複数の language profile を検証する場合は代わりに `quality-gate-profiles`）、`release-request`、`release-publication`、`asset-release-publication`、`package-publication` を選ぶ。
 3. プリセット契約の必須入力、出力、停止条件を固定する。
 4. script ユースケースと処理契約を確認し、script 契約の必須入力、出力、停止条件を固定する。
 5. 変更検証では `change`、`integration`、`scheduled` の execution mode を選ぶ。

@@ -131,7 +131,7 @@
   - shell installer を GitHub Release asset として直接公開する場合、Linux / macOS 共通の asset 名は `install.sh`、Windows の asset 名は `install.ps1` を推奨する。platform ごとに内容の異なる同名 asset が必要なら、名前で区別する。標準 GitHub Release native runtime は組立済みの単体スクリプトを公開する。
   - 共有 wrapper を固定 URL 配信する場合は、共有 `install.sh`（POSIX sh bootstrap）とプラットフォーム別 platform installer（検証済み payload）を別 asset として公開する。wrapper は platform を実行時に検出し、選んだ payload を checksum 検証してから実行し、検証前に破壊的副作用を起こさない。
   - 利用先の installer source は project owner の正本として扱い、製品宣言と同じ `.ci/installer/` 配下へ置く。スキル専用の隠し領域へは置かない。
-  - CI など installer 外で wrapper と payload archive を組み立てる場合、asset の組立と検証証跡はインストーラ asset 組立証跡契約に従う。workflow trigger、job 分割、runner trust、permissions、cache、release publish 手順は ci スキルの責務として扱う。
+  - CI など installer 外で wrapper と payload archive を組み立てる場合、asset の組立と検証証跡はインストーラ asset 組立証跡契約に従う。workflow trigger、job 分割、runner trust、permissions、cache、release publish 手順は ci-github スキルの責務として扱う。
   - CIとローカルでは同じ固定provider runtimeを使う。project-owned custom sourceは標準では満たせない要求に限定する。
   - CI実行時にAgent Skillをダウンロードしない。Action同梱のruntimeだけを使い、ローカルは固定配布CLIを管理外領域へ取得する。共通builder・fixtureをprojectへコピーしない。
   - 保守単位は処理順ではなく、manifest、execution request、source、verify、staging、activation、state、audit、runtime prerequisite、service manager、config、rollback、permission などの契約境界で分ける。

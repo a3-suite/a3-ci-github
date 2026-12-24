@@ -12,9 +12,9 @@
 
 ## 責務
 - installer 側は、組立済み asset の identity、manifest checksum、asset checksum、payload checksum、provenance、組立後検証結果の証跡契約を定義する。組立前の source / manifest 検証結果を、組立後検証結果として扱わない。
-- CI workflow の trigger、job 分割、runner trust、permissions、cache、release publish 手順、release gate の実行タイミングは ci スキルの責務として扱う。
+- CI workflow の trigger、job 分割、runner trust、permissions、cache、release publish 手順、release gate の実行タイミングは ci-github スキルの責務として扱う。
 - 証跡は installer の実行成功を代替しない。証跡は、配布される asset が検証対象と同一であることを示す。
-- 組立証跡（candidate / verification / final evidence）は公開 asset と対応付けて保持する。保持先は CI artifact または Release 添付とし、具体手段は ci スキルの責務として扱う。
+- 組立証跡（candidate / verification / final evidence）は公開 asset と対応付けて保持する。保持先は CI artifact または Release 添付とし、具体手段は ci-github スキルの責務として扱う。
 - 証跡は固定 provider runtimeと同じ入力契約から生成または検証できるようにする。
 - installer source と manifest は UTF-8 テキストとし、固定 provider runtimeの組立処理は LF へ正規化してから snapshot、checksum、組立を行う。checkout の改行コードは入力同一性の差として扱わない。
 - 検証済み payload（shared wrapper に埋め込む platform installer など）は opaque な入力として扱い、正規化せず exact checksum だけを拘束する。どの入力を正規化するかのバイト規則は採用した固定 provider 版の実装を正本とし、本契約では再定義しない。

@@ -73,6 +73,20 @@ presets:
       - 対象外または未実施が、適用条件と理由を欠いたまま選択 platform 集合から除外され、または検証成功として扱われる。
       - platform 非対応コマンドを宣言なしに省略し、その platform の検証結果を省略する。
       - platform 検証を含む required check の workflow 自体が起動していない事実を成功として扱う。
+  - id: quality-gate-profiles
+    meaning: 複数の language profile を持つ project が、一つの caller から profile ごとに quality-gate と同じ品質検証を実行する。quality-gate の代わりに使い、併用しない。
+    input:
+      - execution_context の change、integration、scheduled mode
+      - source identity と変更範囲
+      - profile ごとの language_profile、toolchain、quality adapter
+      - trust mode と許可された権限
+    output:
+      - profile ごとの format、lint、test、security、structure の結果と evidence
+      - 全 profile の結果をまとめた固定名の集約結果
+    stopConditions:
+      - quality-gate の停止条件（platform 選択に関するものを除く）のいずれかに、一つ以上の profile が該当する。
+      - profile の入力が欠落、未知、または重複している。
+      - いずれかの profile の失敗、中断、未実施を集約結果で成功として扱おうとする。
   - id: release-request
     tag:
       versionResolution: authority

@@ -187,6 +187,7 @@ repository-owned の workflow、runtime、lint rule は検証済み`{ci-github-s
 | `quality-gate-profiles` | `quality-gate-profiles.yml` | runner、profileごとのlanguage profile・toolchain・tool版・標準bundle IDまたは独自descriptor名 | 標準 bundle がない profile の quality adapter |
 | `release-request` | tag request | tag pattern、runner | なし |
 | `release-publication` | request、caller の2 workflow | request handoff、notes handoff、tool versions、`.ci/platform-manifest.yml`、release implementation、quality adapter、言語・製品設定 | 標準Release処理の個別実装は不要。補助assetで owner-adapter を選ぶ場合だけ補助extension |
+| `asset-release-publication` | request、caller の2 workflow（callerの配置先は`release-publication`と共有するため併置しない） | request handoff、notes handoff、runner、公開スキル宣言path、補助assetの選択。品質検査を行う場合だけ language profile、toolchain、tool versions、標準bundle IDまたは独自descriptor名 | 補助assetを選ぶ場合だけ補助extension |
 | `package-publication` | request、caller の2 workflow | runner、tool versions、registry secret、package policy | build と publish extension |
 
 標準導入では、一つの repository に同じプリセットの canonical workflow を一組だけ置く。
@@ -210,6 +211,16 @@ Release は `tag-preparation + manual-publication` を一つの標準 flow と�
 
 既存ファイルを暗黙に上書きしない。差分を提示して owner が採用範囲を決めた後に配置し、
 配置後はコピー先を設定の正本として読み返し、preflight時だけregistryのsourceと照合する。
+
+## 構成別の追加手順
+
+次の条件に当たる場合だけ、導入手順に加えて該当するガイドを適用する。
+
+| 条件 | 参照 |
+| --- | --- |
+| platform 別検証を追加する、または複数の language profile を検証する | `references/configure-additional-quality.guide.md` |
+| `release-request`、`release-publication`、`asset-release-publication`、`package-publication` を導入する | `references/configure-publication-presets.guide.md` |
+| 旧 `.ci/ci-preset.yml` が残っている | `references/migrate-legacy-ci-preset.guide.md` |
 
 ## `quality-gate` の最短導入例
 
@@ -280,102 +291,17 @@ Release は `tag-preparation + manual-publication` を一つの標準 flow と�
    - trusted CI assetsは、指定したrefのものを使う。
    - 手動実行のcheckは、PRのrequired checkを満たさない。merge可否は`pull_request`の実行で確認する。
 
-### 初回導入と platform 後続導入
+### 初回導入
 
 trusted PR check は標準で base SHA の trusted CI assets を使用する。base に `.ci/ci-assets.lock.json` が無く、対象資産も無い場合に限り、初回導入として same-repo head の資産と trusted project root を使用する。
 
 1. 初回導入 PR では flag 設定を必要としない。base に marker と資産が無いため、workflow は head で品質検証を実行する。
 2. 初回導入 PR を merge すると base に workflow と lock が入り、以降の PR は base 固定で判定する。
-3. platform 別検証の既存 project への後続導入は、base に `.ci/platform-manifest.yml` と `.ci/quality-platforms.yml` を先に配置して lock を再生成し、その後 platform workflow を導入する。preflight は companion のみの配置を許容し、platform workflow の配置時には companion を要求する。
-4. lock が無い状態で対象資産だけが存在する base は不整合として停止する。lock を生成してから workflow を更新する。
-
-## `quality-gate` に platform 別検証を追加する場合
-
-platform 固有の runtime、artifact、installer の検証が必要な project だけが、次の順で optional asset を導入する。
-
-manifestの作成・追加・変更・削除前に、[OS・版の選定と廃止判断](references/workflow-version-policy.reference.md#os-version-selection)を適用し、対応範囲・代表OS・共通検査・固定粒度の判断を既存の設計またはissueへ残す。
-
-1. `.ci/platform-manifest.yml` に platform を宣言する（`id`、`runner`、`target`）。consumerが選ぶ版付きHosted labelと初回導入時の制約は[runner trust policy](references/runner-trust-policy.reference.md#platform-quality-check)に従う。
-2. `.ci/quality-platforms.yml` に検証する platform の `id` だけを列挙する。manifest に無い id、重複 id は preflight で停止する。 任意の `sharedStandardChecks: true` は、標準Rustのformat/security/dependency-policyについてHOMEとprojectの設定・OS/architecture対象が全runnerで同等と利用projectが確認した場合だけ指定する。未指定/falseは全検査を維持し、trueは信頼済みbaseの宣言だけ有効になる。先頭platformが全検査、残りがnative検査を実行し、全platform成功を要求する。PR headだけの宣言やbootstrapでは省略しない。
-3. 配布ガイドのoptional platform品質の取得手順に従い、callerとcallee検証用資材をfetchし、planにも同じasset選択を渡す。`jobs.platforms.with`に対応する製品設定を`--set`で渡し、確認済みplanのapplyで薄いcallerを配置する。入力定義はproviderの `.github/workflows/ci-quality-platforms.yml`、固定参照・公開状態はregistryの `qualityPlatformsReusableWorkflow` を参照する。calleeはconsumerへコピーしない。platform workflowのみの配置は停止する。companionのみの先行配置は後続導入のために許容する。
-4. lock を再生成し、preflight を通す。
-5. callerの `platform-summary` は `quality-gate-platforms / summary` の固定名で、calleeの失敗・中断・未実施・結果欠落を成功に読み替えない。provider側は期待platformの欠落、docs-only時の対象外記録、matrix結果を集約する。Hostedでcheck名と失敗伝播を受け入れるまで利用可能扱いにしない。
-6. `.ci/README.md` の差分記録に、platform 別検証の採用と platform 選択の正本を残す。
-
-## 複数の language profile を1つの caller で検証する場合
-
-主言語に加えて補助言語の品質検査も必要な project は、`quality-gate` の代わりに `quality-gate-profiles` プリセットを導入する。一つの repository に両方を置かない。
-
-1. profile ごとに、`quality-gate` の主callerと同じ選択（language profile、toolchain、必要なtoolのexact版、標準bundle IDまたは独自descriptor名）を決める。補助言語のlintなど標準bundleに無い検査は、project-owned descriptorで持つ。
-2. 配布ガイドに従い `quality-gate-profiles` プリセットをfetchする。planでは `quality-profiles` に profile ごとのmapの配列を `--set` で渡す。各mapは、calleeの `workflow_call.inputs` のうち `runner` と `docs-only-patterns` を除く全入力をkeyに持ち、主callerと同じく使わない入力は空値にする。`language-profile` と `toolchain-version` は空にできない。`runner` と保護branchは全profileで共通の設定として渡す。
-3. 確認済みplanのapplyで caller を配置し、lock を再生成して preflight を通す。preflight は profile ごとに主callerと同じ品質設定の検証を行い、未知の入力、入力の欠落、空の必須入力、重複したprofileを失敗にする。
-4. caller の `profiles-summary` は `quality-gate-profiles / summary` の固定名で、matrix のいずれかの profile の失敗・中断・未実施を成功に読み替えない。`quality-gate` から移行する場合は required check をこの名前へ登録し直す。Hostedでcheck名と失敗伝播を受け入れるまで利用可能扱いにしない。
-
-## Release・packageプリセットの導入差分
-
-`release-request` は tag variantをfetch→plan→applyで生成・配置し、新しい annotated tag の push から不変 request handoff だけを作成する。共通処理は固定SHAのActionに含まれるため、project wrapperを追加しない。tag解決とhandoff生成はAction内のNode runtimeで実行するため、この経路ではgh・jq・sha256sumの版設定や準備を要求しない。tag event handoff が欠落または失敗した場合は公開を停止し、別経路で補完しない。
-旧 manual variant を配置済みの project は `.github/workflows/release-request.yml` を撤去してから配布同一性 lock を再生成する。
-
-`release-publication` の処理順、入力境界、notes handoff の生成元、caller の検証責務は `references/implement-release-asset-publication-workflow.guide.md` に従う。本ガイドでは、同プリセットの request と caller を配置し、前節の設定場所および「release workflow の project 設定」へ値を割り当てる。
-
-補助Release assetを選択しないprojectは、planの`--set`で`<supplemental-release-asset-enabled>`に対応する生成設定へ
-JSON booleanの`false`、`<supplemental-release-asset-owner-contract>`へJSON文字列`"__unset__"`を渡す。
-`<supplemental-release-asset-implementation>`へは`"owner-adapter"`、
-`<supplemental-release-asset-config-path>`へは`"__unset__"`を渡す。この場合は
-補助adapterを配置せず、assembleは共通のauthorityとconfig snapshotだけを受け取り、補助handoffを
-受け取らない。固定SHAの`ci-config-snapshot`は空値を拒否するため、無効値を空文字へ戻さない。
-
-対応スキルを同梱しないprojectは、planの`--set`で`<release-skills-config-path>`へJSON文字列`"__unset__"`を渡す。
-同梱する場合の値と準備は`references/publish-project-skills.guide.md`に従う。
-補助Release assetとしてinstallerを配布するprojectは、ci-release-installerスキルへセットアップを委譲し、標準runtimeの適用範囲と固有実装の必要性を確認して、製品宣言・manifest・組立・製品READMEへのインストール手順追記を進める。確定した実装選択・契約ID・製品宣言pathをplanの`--set`で渡し、生成済みcallerの補助asset入力と照合する。workflow接続・権限・認証・公開とpreflightはCI側が担当する。
-
-非標準のowner adapterは既定の `owner-adapter` とconfig path `__unset__` を使い、
-`release-supplemental-asset-build-scripts.adapterInterface` を実装する。選択値と契約IDは
-Repository Variable、Secret、ファイル存在から解決しない。両経路ともauthorityに結び付いた
-snapshotの選択だけを使い、既存outputや入力の変更を拒否する。
-
-`release-publication` と `package-publication` はworkflowのコピーだけでは完成しない。registryの
-選択した固定 SHA Action binding、残る`requiredExtensions`、有効な`conditionalExtensions`を
-project固有の契約へ接続し、次を満たしてからpreflightへ進む。
-
-- workflowが参照する正確な配置先にextensionが存在する。
-- Action bindingを選択した処理はActionの公開契約、project-ownedのbuildやpublishはproject側が所有する。
-- write権限を持つjobは検証済みhandoffだけを入力に使う。
-- Variables、Secrets、workflow inputsを同じ値の重複正本にしない。
-
-### release workflow の project 設定
-
-`release-publication` の build 検証は、binary の `--version` 出力を provider の version 検証契約で release version と照合する。次のproject設定をplanの`--set`で渡し、生成済みcallerの初期パラメータと照合する。
-
-- `CI_CARGO_MANIFEST_PATH` / `CI_CARGO_LOCK_PATH`: 検証対象 crate の manifest と lock の path。
-- `CI_RELEASE_BINARY_NAME`: 検証対象の cargo bin 名。
-- `CI_RELEASE_ASSET_PREFIX`: archive と asset 名の接頭辞。
-
-consumer が渡すのは値だけであり、`--version` の出力形式や受理規則は設定しない。受理規則は provider の version 検証契約に従い、出力に release version（または `v`・`V` を1文字付けた版）が独立トークンとして現れることを検証する。導入時に project 側で出力形式を確定する必要はない。
+3. lock が無い状態で対象資産だけが存在する base は不整合として停止する。lock を生成してから workflow を更新する。
 
 ## preflight
 
 配置後は、`references/validate-ci-preset.guide.md`に従い、導入先を対象にpreflightを実行する。
-
-## 旧 manifest からの移行
-
-`.ci/ci-preset.yml` は現行契約では使用しない。自動移行はせず、次の対応で正本へ移す。
-`.ci/ci-assets.lock.json` は設定移行先ではなく配布同一性の検証入力であり、旧フィールドを転記しない。
-workflow初期パラメータへ移す値は、現行templateの設定名と型を確認してplanの`--set`で渡し、生成結果を照合する。
-
-| 旧フィールド | 現行の正本 |
-| --- | --- |
-| `id`、`preset` | registry の canonical destination に配置した workflow |
-| `languageProfile` | workflow 初期パラメータ |
-| `toolchain` | project の version 設定または workflow 初期パラメータ |
-| `adapter`、`adapterBundleDescriptor` | quality workflowの標準bundle選択、または独自descriptor |
-| `providerConfig.workflowFile` | registry の canonical destination |
-| `requiredCallerInputs`、`requiredCallerSecrets` | reusable workflow の `workflow_call` と caller の `with`／`secrets` |
-| `requiredRequestInputs` | request workflow の `workflow_dispatch.inputs` |
-| `requiredAssets`、source declaration | workflow から到達する asset と配置実体 |
-
-同じプリセットの旧 entry が複数ある場合は機械的に統合せず、残す canonical workflow と
-trigger variant を owner が決めてから移行する。
 
 ## 導入の完了
 
@@ -384,15 +310,3 @@ trigger variant を owner が決めてから移行する。
 - preflight と provider の静的検証が成功している。
 - installerの採否が確定している。採用した場合は、installerセットアップガイドの完了条件と実施結果を確認している。未実施・未確認・ブロッカーが残る場合はCIセットアップ全体を完了扱いにしない。非採用の場合は理由を報告する。
 - hosted、権限、secret、remote readback の未確認事項は成功扱いされていない。
-
-package 準備の提供側 workflow、固定参照と公開状態は preset registry の
-`packagePreparationReusableWorkflow` に従う。提供側 workflow は導入先へコピーせず、
-owner の build／publication adapter は維持する。`pending-release` の間は適用しない。
-
-### 共通 Release・Package 公開 workflow の参照
-
-Release・Package 公開 callee は consumer へコピーせず、caller の `jobs.publish.uses` から provider を固定参照する。固定参照と公開状態は preset registry の `releasePublicationReusableWorkflow`／`assetReleasePublicationReusableWorkflow`／`packagePublicationReusableWorkflow`、設定入力は provider の `workflow_call.inputs` を正本とする。設定はplanの`--set`で静的なowner値を渡し、生成されたcallerの`jobs.publish.with`と照合する。Releaseのrequest run IDとPackageの検証済みhandoff identity以外の設定を実行時リクエストから取得しない。`pending-release` の間は導入しない。
-
-旧構成からは既存 callee の設定を caller 入力へ移し、許可された作業範囲で plan の差分確認を経て caller を切り替える。旧 callee の削除は所有と参照がないことを確認して別途承認する。提供元 SHA と consumer の `github.workflow_sha` は別の値であり、control checkout は後者と `github.repository` を使用する。
-
-Packageのregistry secretはcallerの `jobs.publish.secrets` から明示注入し、consumerのowner publisherを呼ぶ。準備calleeの固定参照は `packagePreparationReusableWorkflow` の既存契約を維持する。
