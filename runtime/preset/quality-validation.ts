@@ -8,7 +8,7 @@ import path from 'node:path';
 import { validatePlatformManifest as validatePlatformManifestContent } from './validate-platform-manifest.ts';
 import { adapterBundleAssets, canonicalSourcePath, installedPresetWorkflows } from './ci-preset-assets.ts';
 import { add } from './validation-report.ts';
-import { map, standardQualityBundles, strings, valueAtPath } from './preset-model.ts';
+import { executionWorkflowPath, expectedActionRef, jobSteps, map, primaryWorkflowAsset, standardQualityBundles, strings, valueAtPath } from './preset-model.ts';
 import { parseYaml, SOURCE_ROOT } from './preset-registry.ts';
 import type { Preset, ValueMap, WorkflowAsset } from './preset-model.ts';
 import type { InspectionContext } from './validation-report.ts';
@@ -25,9 +25,7 @@ const validateQualityPreset = (
 ): void => {
   const { root, registry } = context;
   if (!preset.qualityAdapter) return;
-  const primary = preset.workflowAssets.find((asset) => asset.id === preset.id)
-    ?? preset.workflowAssets.find((asset) => asset.id === `${preset.id}-caller`)
-    ?? preset.workflowAssets[0];
+  const primary = primaryWorkflowAsset(preset);
   for (const installed of installedPresetWorkflows(root, preset)) {
     for (const caller of qualityProfileCallers(installed.workflow)) {
       const workflow = resolvePublicationWorkflow(resolveQualityWorkflow(caller, registry, context.report), registry, context.report);
@@ -83,7 +81,7 @@ const validateQualityWorkflow = (
     }
     const jobs = map(workflow.jobs);
     let connected = 0;
-    for (const job of Object.values(jobs)) for (const step of Array.isArray(map(job).steps) ? map(job).steps as unknown[] : []) {
+    for (const job of Object.values(jobs)) for (const step of jobSteps(map(job))) {
       const value = map(step);
       if (typeof value.uses !== 'string' || !value.uses.includes('/actions/ci-quality-adapter@')) continue;
       connected++;
@@ -145,8 +143,7 @@ const validatePlatformManifest = (
 ): void => {
   if (preset.id !== 'release-publication') return;
   const { root, registry, parsed, report } = context;
-  const workflowPath = preset.workflowAssets.find((asset) => asset.id === preset.id)?.destination
-    ?? (preset.workflowAssets.some((asset) => asset.id === `${preset.id}-caller`) ? `.github/workflows/${preset.id}.yml` : undefined);
+  const workflowPath = executionWorkflowPath(preset);
   const workflow = workflowPath ? parsed.get(workflowPath) : undefined;
   if (!workflow || !workflowPath) return;
   const configured = map(workflow.env).CI_PLATFORM_MANIFEST;
@@ -241,8 +238,7 @@ const validateStandardImplementation = (
   const contract = preset.standardImplementation;
   if (!contract) return;
   const { registry, parsed, report } = context;
-  const workflowPath = preset.workflowAssets.find((asset) => asset.id === preset.id)?.destination
-    ?? (preset.workflowAssets.some((asset) => asset.id === `${preset.id}-caller`) ? `.github/workflows/${preset.id}.yml` : undefined);
+  const workflowPath = executionWorkflowPath(preset);
   const workflow = workflowPath ? parsed.get(workflowPath) : undefined;
   if (!workflow || !workflowPath) return;
   const selectionEnv = contract.selectionEnv ?? '';
@@ -306,8 +302,7 @@ const validateStandardImplementation = (
       });
       continue;
     }
-    const ref = target.status === 'pending-release' ? registry.pendingActionRef : registry.actionExactRef;
-    const expectedUse = `${registry.actionRepository}/${target.actionPath}@${ref}`;
+    const expectedUse = `${registry.actionRepository}/${target.actionPath}@${expectedActionRef(target, registry)}`;
     if (!workflowActionUses.has(expectedUse)) add(report.mismatches, {
       path: `${selectedId}:fulfillsExtensions.${extension}`,
       message: 'standard implementation Action is not connected to the workflow',

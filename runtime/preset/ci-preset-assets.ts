@@ -1,9 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { isMap, map, strings, valueAtPath, conditionalExtensionSelected, normalizeAsset, standardQualityBundles, publicationBinding } from './preset-model.ts';
-import type { ValueMap, ResourceSource, AdapterBundle, AdapterBundleAsset, Preset, RegistryData, DiagnosticReport, StandardImplementation, ManagedAsset } from './preset-model.ts';
+import { isMap, map, strings, valueAtPath, conditionalExtensionSelected, normalizeAsset, standardQualityBundles, primaryWorkflowAsset, publicationBinding, publicationBindings } from './preset-model.ts';
+import type { ValueMap, ResourceSource, AdapterBundle, AdapterBundleAsset, Preset, RegistryData, DiagnosticReport, ReusableBinding, StandardImplementation, ManagedAsset } from './preset-model.ts';
 import { SOURCE_ROOT, SKILL_ROOT, parseYaml } from './preset-registry.ts';
 import { add } from './validation-report.ts';
+import { containsPath, realPathIsInside } from './workflow-assets.ts';
 import { providerActionPinRepositories } from './provider-action-pins.mjs';
 
 const findSkillRoot = (collectionRoot: string, skill: string): string | undefined => {
@@ -32,8 +33,7 @@ export const canonicalSourcePath = (
       : findSkillRoot(skillCollectionRoot, skill);
   if (!base || !relative) return '';
   const resolved = path.resolve(base, relative);
-  const rel = path.relative(base, resolved);
-  return rel.startsWith('..') || path.isAbsolute(rel) ? '' : resolved;
+  return containsPath(base, resolved) ? resolved : '';
 };
 
 export const adapterBundleAssets = (
@@ -64,9 +64,7 @@ export const adapterBundleAssets = (
 };
 
 const presetWorkflow = (root: string, preset: Preset, registry: RegistryData): ValueMap => {
-  const asset = preset.workflowAssets.find((candidate) => candidate.id === preset.id)
-    ?? preset.workflowAssets.find((candidate) => candidate.id === `${preset.id}-caller`)
-    ?? preset.workflowAssets[0];
+  const asset = primaryWorkflowAsset(preset);
   if (!asset) return {};
   const absolute = path.join(root, asset.destination);
   return fs.existsSync(absolute)
@@ -123,31 +121,49 @@ export const installedPresetWorkflows = (
   return result;
 };
 
-export const resolvePublicationWorkflow = (
-  workflow: ValueMap, registry: RegistryData, report: DiagnosticReport = { missingSettings: [], mismatches: [] },
-): ValueMap => {
-  const call = map(map(workflow.jobs).publish);
-  const binding = [registry.releasePublicationReusableWorkflow, registry.assetReleasePublicationReusableWorkflow, registry.packagePublicationReusableWorkflow]
-    .find((candidate) => candidate && typeof call.uses === 'string'
-      && call.uses.startsWith(`${registry.actionRepository}/${candidate.source}@`));
-  if (!binding || typeof call.uses !== 'string'
-    || !call.uses.startsWith(`${registry.actionRepository}/${binding.source}@`)) return workflow;
-  const source = path.resolve(SOURCE_ROOT, binding.source);
-  if (!source.startsWith(`${SOURCE_ROOT}${path.sep}`) || !fs.existsSync(source)
-    || !fs.realpathSync(source).startsWith(`${fs.realpathSync(SOURCE_ROOT)}${path.sep}`)) {
-    add(report.mismatches, { path: binding.source, message: 'fixed publication reusable workflow source is missing or outside the provider root' });
-    return workflow;
+const callsBinding = (call: ValueMap, binding: ReusableBinding, registry: RegistryData): boolean =>
+  typeof call.uses === 'string' && call.uses.startsWith(`${registry.actionRepository}/${binding.source}@`);
+
+// Callee env entries that forward one workflow input; preflight evaluates them with the caller's value.
+export const calleeEnvInputs = (callee: ValueMap): Map<string, string> =>
+  new Map(Object.entries(map(callee.env)).flatMap(([key, value]) => {
+    const match = typeof value === 'string' ? value.match(/^\$\{\{ inputs\.([a-z0-9-]+) \}\}$/) : undefined;
+    return match ? [[key, match[1]] as const] : [];
+  }));
+
+export const readProviderWorkflow = (source: string, unavailable: string, report: DiagnosticReport): ValueMap | undefined => {
+  const absolute = path.resolve(SOURCE_ROOT, source);
+  if (!containsPath(SOURCE_ROOT, absolute) || !fs.existsSync(absolute) || !realPathIsInside(SOURCE_ROOT, absolute)
+    || !fs.statSync(absolute).isFile()) {
+    add(report.mismatches, { path: source, message: unavailable });
+    return undefined;
   }
-  const callee = map(parseYaml(fs.readFileSync(source, 'utf8'), binding.source, report));
+  return map(parseYaml(fs.readFileSync(absolute, 'utf8'), source, report));
+};
+
+// The provider is the workflow as distributed; the execution is the same workflow with the caller's inputs bound to its env.
+type ResolvedCallee = { provider: ValueMap; execution: ValueMap };
+
+const resolveCallee = (call: ValueMap, binding: ReusableBinding, unavailable: string, report: DiagnosticReport): ResolvedCallee | undefined => {
+  const callee = readProviderWorkflow(binding.source, unavailable, report);
+  if (!callee) return undefined;
   const inputs = map(call.with);
   const definitions = map(map(map(callee.on).workflow_call).inputs);
-  const env = Object.fromEntries(Object.entries(map(callee.env)).map(([key, value]) => {
-    const match = typeof value === 'string' ? value.match(/^\$\{\{ inputs\.([a-z0-9-]+) \}\}$/) : undefined;
-    const input = match?.[1];
-    return [key, input ? inputs[input] ?? map(definitions[input]).default : value];
-  }));
-  return { ...callee, env };
+  const bound = [...calleeEnvInputs(callee)].map(([key, input]) => [key, inputs[input] ?? map(definitions[input]).default]);
+  return { provider: callee, execution: { ...callee, env: { ...map(callee.env), ...Object.fromEntries(bound) } } };
 };
+
+export const resolvePublicationCallee = (
+  workflow: ValueMap, registry: RegistryData, report: DiagnosticReport,
+): ResolvedCallee | undefined => {
+  const call = map(map(workflow.jobs).publish);
+  const binding = publicationBindings(registry).find((candidate) => callsBinding(call, candidate, registry));
+  return binding && resolveCallee(call, binding, 'fixed publication reusable workflow source is missing or outside the provider root', report);
+};
+
+export const resolvePublicationWorkflow = (
+  workflow: ValueMap, registry: RegistryData, report: DiagnosticReport = { missingSettings: [], mismatches: [] },
+): ValueMap => resolvePublicationCallee(workflow, registry, report)?.execution ?? workflow;
 
 // A profiles caller runs the quality callee once per matrix entry; each entry is checked as the single caller it stands for.
 export const qualityProfileCallers = (workflow: ValueMap): ValueMap[] => {
@@ -169,26 +185,11 @@ export const resolveQualityWorkflow = (
 ): ValueMap => {
   const platformCall = map(map(workflow.jobs).platforms);
   const platformBinding = registry.qualityPlatformsReusableWorkflow;
-  const isPlatform = platformBinding && typeof platformCall.uses === 'string'
-    && platformCall.uses.startsWith(`${registry.actionRepository}/${platformBinding.source}@`);
+  const isPlatform = platformBinding && callsBinding(platformCall, platformBinding, registry);
   const binding = isPlatform ? platformBinding : registry.qualityReusableWorkflow;
   const call = isPlatform ? platformCall : map(map(workflow.jobs).quality);
-  if (!binding || typeof call.uses !== 'string'
-    || !call.uses.startsWith(`${registry.actionRepository}/${binding.source}@`)) return workflow;
-  const source = path.resolve(SOURCE_ROOT, binding.source);
-  if (!source.startsWith(`${SOURCE_ROOT}${path.sep}`) || !fs.existsSync(source)) {
-    add(report.mismatches, { path: binding.source, message: 'fixed quality reusable workflow source is missing' });
-    return workflow;
-  }
-  const callee = map(parseYaml(fs.readFileSync(source, 'utf8'), binding.source, report));
-  const inputs = map(call.with);
-  const definitions = map(map(map(callee.on).workflow_call).inputs);
-  const env = Object.fromEntries(Object.entries(map(callee.env)).map(([key, value]) => {
-    const match = typeof value === 'string' ? value.match(/^\$\{\{ inputs\.([a-z0-9-]+) \}\}$/) : undefined;
-    const input = match?.[1];
-    return [key, input ? inputs[input] ?? map(definitions[input]).default : value];
-  }));
-  return { ...callee, env };
+  if (!binding || !callsBinding(call, binding, registry)) return workflow;
+  return resolveCallee(call, binding, 'fixed quality reusable workflow source is missing', report)?.execution ?? workflow;
 };
 
 // Release presets share the caller destination. An installed caller that calls another preset's reusable
@@ -198,9 +199,8 @@ const installedCallerMatches = (root: string, asset: Preset['workflowAssets'][nu
   const absolute = path.join(root, asset.destination);
   if (!binding || !fs.existsSync(absolute)) return true;
   const call = map(map(map(parseYaml(fs.readFileSync(absolute, 'utf8'), asset.destination)).jobs).publish);
-  const calls = (source: string): boolean => typeof call.uses === 'string' && call.uses.startsWith(`${registry.actionRepository}/${source}@`);
-  return calls(binding.source) || ![registry.releasePublicationReusableWorkflow, registry.assetReleasePublicationReusableWorkflow]
-    .some((other) => other && other.source !== binding.source && calls(other.source));
+  return callsBinding(call, binding, registry) || ![registry.releasePublicationReusableWorkflow, registry.assetReleasePublicationReusableWorkflow]
+    .some((other) => other && other.source !== binding.source && callsBinding(call, other, registry));
 };
 
 export const selectPresets = (
@@ -260,15 +260,7 @@ export const managedAssets = (root: string, registry: RegistryData, selected: Pr
     }
   };
   for (const preset of selected) {
-    for (const asset of preset.workflowAssets) {
-      if (!fs.existsSync(path.join(root, asset.destination))) continue;
-      result.set(asset.destination, {
-        path: asset.destination,
-        sourcePath: canonicalSourcePath(asset.source, SKILL_ROOT, registry.skillCollectionRoot),
-        exactCopy: false,
-      });
-    }
-    for (const asset of preset.optionalWorkflowAssets ?? []) {
+    for (const asset of [...preset.workflowAssets, ...preset.optionalWorkflowAssets ?? []]) {
       if (!fs.existsSync(path.join(root, asset.destination))) continue;
       result.set(asset.destination, {
         path: asset.destination,

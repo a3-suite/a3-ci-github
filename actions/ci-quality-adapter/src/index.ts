@@ -5,6 +5,8 @@ import path from 'node:path';
 import { executeAdapter, loadAdapterBundle, parseAdapterBundle, type AdapterCommandTiming } from './adapter.js';
 import { isStandardQualityBundle, standardQualityBundle, standardSharedQualityCommandIds } from '../../../runtime/adapter/standard-quality-bundles.js';
 
+const publicIdentifier = (value: string, hidden: string): string => /^[A-Za-z0-9_.-]{1,100}$/.test(value) ? value : hidden;
+
 export const run = (): void => {
   const diagnostic = new FailureContext('ci-quality-adapter', 'quality-adapter');
   try {
@@ -33,7 +35,7 @@ export const run = (): void => {
     const resultPath = path.resolve(readActionInput(core.getInput, 'result-path', { required: true }));
     diagnostic.confirmed();
     diagnostic.at('adapter-execution', {"input": "selected-bundle-and-source-root"});
-    diagnostic.details.bundle = /^[A-Za-z0-9_.-]{1,100}$/.test(bundle.id) ? bundle.id : 'protected-or-invalid';
+    diagnostic.details.bundle = publicIdentifier(bundle.id, 'protected-or-invalid');
     const commandTimings: AdapterCommandTiming[] = [];
     const { failureReason, ...payload } = executeAdapter(bundle, {
       sourceRoot: path.resolve(readActionInput(core.getInput, 'source-root', { required: true })),
@@ -46,7 +48,7 @@ export const run = (): void => {
     });
     for (const timing of commandTimings) process.stderr.write(`ci-quality-command-timing:${JSON.stringify({
       phase: timing.phase,
-      id: /^[A-Za-z0-9_.-]{1,100}$/.test(timing.id) ? timing.id : 'protected-or-invalid',
+      id: publicIdentifier(timing.id, 'protected-or-invalid'),
       elapsed_ms: timing.elapsedMs,
       status: timing.status,
       exit_code: timing.exitCode,
@@ -57,8 +59,8 @@ export const run = (): void => {
     fs.mkdirSync(path.dirname(resultPath), { recursive: true });
     const publicPayload = { ...payload, results: payload.results.map(result => ({
       ...result,
-      id: /^[A-Za-z0-9_.-]{1,100}$/.test(result.id) ? result.id : 'protected-or-invalid',
-      command: /^[A-Za-z0-9_.-]{1,100}$/.test(result.command) ? result.command : 'protected-command',
+      id: publicIdentifier(result.id, 'protected-or-invalid'),
+      command: publicIdentifier(result.command, 'protected-command'),
       ...(result.args ? { args: result.args.map(() => 'protected-argument') } : {}),
       stdout: result.stdout ? 'protected-child-output' : '',
       stderr: result.stderr ? 'protected-child-output' : '',
@@ -75,7 +77,7 @@ export const run = (): void => {
     if (payload.status !== 'success') {
       diagnostic.outcome = payload.status === '判定不能' ? 'unresolved' : 'failed';
       diagnostic.at('adapter-result', { input: 'selected-bundle-and-source-root', evidence: 'result-path' });
-      diagnostic.report(new DiagnosticError(failureReason ?? `quality-adapter-${diagnostic.outcome}`, { diagnostics: { field: 'adapter-status', expected: 'success', observed: payload.status, tasks: payload.results.map(result => ({ id: /^[A-Za-z0-9_.-]{1,100}$/.test(result.id) ? result.id : 'unavailable', status: result.status, exit: result.exitCode })) } }));
+      diagnostic.report(new DiagnosticError(failureReason ?? `quality-adapter-${diagnostic.outcome}`, { diagnostics: { field: 'adapter-status', expected: 'success', observed: payload.status, tasks: payload.results.map(result => ({ id: publicIdentifier(result.id, 'unavailable'), status: result.status, exit: result.exitCode })) } }));
       completeFailure(`quality-adapter-${payload.status}`, 1, core.setFailed);
     }
   } catch (error) {

@@ -75,6 +75,16 @@ export const collectScriptBundles = (root) => {
   return collectScriptBundleMetadata(root);
 };
 
+// The identity check and the untracked check must cover the same generated files.
+const distributionPaths = (actions, scriptBundles) => {
+  const bundled = actions.filter((action) => action.distPath);
+  return [
+    ...(bundled.length ? ['runtime/diagnostics/failure.mjs', 'runtime/diagnostics/failure.d.mts'] : []),
+    ...bundled.flatMap((action) => [action.distPath, ...(action.companionDistPaths ?? [])]),
+    ...scriptBundles.map((bundle) => bundle.distPath),
+  ];
+};
+
 export const buildPlan = (root, actions, scriptBundles = [], { transpileOnly = false } = {}) => {
   const bundled = actions.filter((action) => action.distPath);
   const outputs = bundled.flatMap((action) => [action.distPath, ...(action.companionDistPaths ?? [])]
@@ -87,7 +97,6 @@ export const buildPlan = (root, actions, scriptBundles = [], { transpileOnly = f
       }
     }
   }
-  const generatedDiagnostics = bundled.length ? ['runtime/diagnostics/failure.mjs', 'runtime/diagnostics/failure.d.mts'] : [];
   return [
   ...bundled.map((action) => ({ command: 'npm', args: ['ci', '--ignore-scripts'], cwd: action.path, parallelGroup: 'action-install' })),
   ...(bundled.length ? [{
@@ -109,9 +118,7 @@ export const buildPlan = (root, actions, scriptBundles = [], { transpileOnly = f
       '--exit-code',
       '--name-only',
       '--',
-      ...generatedDiagnostics,
-      ...actions.filter((action) => action.distPath).flatMap((action) => [action.distPath, ...(action.companionDistPaths ?? [])]),
-      ...scriptBundles.map((bundle) => bundle.distPath),
+      ...distributionPaths(actions, scriptBundles),
     ],
     cwd: root,
     failure: 'dist-identity-mismatch',
@@ -157,14 +164,9 @@ export const runPlan = async (plan, execute = executePlanStep) => {
 };
 
 export const assertNoUntrackedDist = (root, actions, scriptBundles = [], execute = execFileSync) => {
-  const distPaths = [
-    ...(actions.some((action) => action.distPath) ? ['runtime/diagnostics/failure.mjs', 'runtime/diagnostics/failure.d.mts'] : []),
-    ...actions.filter((action) => action.distPath).flatMap((action) => [action.distPath, ...(action.companionDistPaths ?? [])]),
-    ...scriptBundles.map((bundle) => bundle.distPath),
-  ];
   const output = execute(
     'git',
-    ['ls-files', '--others', '--exclude-standard', '--', ...distPaths],
+    ['ls-files', '--others', '--exclude-standard', '--', ...distributionPaths(actions, scriptBundles)],
     { cwd: root, encoding: 'utf8' },
   );
   const untracked = String(output).trim();

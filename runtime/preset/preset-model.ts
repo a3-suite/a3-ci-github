@@ -61,6 +61,12 @@ export type ActionTarget = {
   workflows: string[];
   privilegedJobs: string[];
 };
+export const REUSABLE_WORKFLOW_BINDINGS = [
+  'qualityReusableWorkflow', 'qualityPlatformsReusableWorkflow', 'packagePreparationReusableWorkflow',
+  'releasePublicationReusableWorkflow', 'assetReleasePublicationReusableWorkflow', 'packagePublicationReusableWorkflow',
+] as const;
+export type ReusableBinding = { source: string; status: 'available' | 'pending-release'; referencePlaceholder: string; exactRef?: string };
+export type ReusableBindings = Partial<Record<typeof REUSABLE_WORKFLOW_BINDINGS[number], ReusableBinding>>;
 export type RegistryData = {
   skillCollectionRoot?: string;
   presets: Preset[];
@@ -86,13 +92,7 @@ export type RegistryData = {
   providerActionPinFields: string[];
   emptyAllowedPlaceholders: Set<string>;
   workflowTriggerExtensions: Record<string, Record<string, TriggerExtensionRule>>;
-  qualityReusableWorkflow?: { source: string; status: 'available' | 'pending-release'; referencePlaceholder: string; exactRef?: string };
-  qualityPlatformsReusableWorkflow?: RegistryData['qualityReusableWorkflow'];
-  packagePreparationReusableWorkflow?: RegistryData['qualityReusableWorkflow'];
-  releasePublicationReusableWorkflow?: RegistryData['qualityReusableWorkflow'];
-  assetReleasePublicationReusableWorkflow?: RegistryData['qualityReusableWorkflow'];
-  packagePublicationReusableWorkflow?: RegistryData['qualityReusableWorkflow'];
-};
+} & ReusableBindings;
 
 // Minimal diagnostic surface required by registry interpretation. The validator
 // report is structurally compatible and remains the owner of the full report.
@@ -106,6 +106,34 @@ export const isMap = (value: unknown): value is ValueMap =>
 export const map = (value: unknown): ValueMap => isMap(value) ? value : {};
 export const strings = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+
+export const FULL_SHA = /^[0-9a-f]{40}$/;
+export const RELEASE_TAG = /^v\d+\.\d+\.\d+$/;
+
+export const jobSteps = (job: ValueMap): ValueMap[] => Array.isArray(job.steps) ? job.steps.map(map) : [];
+
+export const splitActionReference = (value: string): { action: string; ref: string } => {
+  const separator = value.lastIndexOf('@');
+  return separator < 0 ? { action: value, ref: '' } : { action: value.slice(0, separator), ref: value.slice(separator + 1) };
+};
+
+export const expectedActionRef = (target: ActionTarget, registry: RegistryData): string | undefined =>
+  target.status === 'pending-release' ? registry.pendingActionRef : registry.actionExactRef;
+
+export const primaryWorkflowAsset = (preset: Preset): WorkflowAsset | undefined =>
+  preset.workflowAssets.find((asset) => asset.id === preset.id)
+    ?? preset.workflowAssets.find((asset) => asset.id === `${preset.id}-caller`)
+    ?? preset.workflowAssets[0];
+
+// A caller's resolved callee is inspected under a virtual path that no project file occupies.
+export const callerExecution = (callerId: string): { id: string; path: string } => {
+  const id = callerId.replace(/-caller$/, '');
+  return { id, path: `.github/workflows/${id}.yml` };
+};
+
+export const executionWorkflowPath = (preset: Preset): string | undefined =>
+  preset.workflowAssets.find((asset) => asset.id === preset.id)?.destination
+    ?? (preset.workflowAssets.some((asset) => asset.id === `${preset.id}-caller`) ? callerExecution(`${preset.id}-caller`).path : undefined);
 
 // Provider static-validation settings are project-owned content. The validator
 // only recognizes declared paths so that a project-owned tool config is not
@@ -137,11 +165,17 @@ export const normalizeAsset = (value: string): string | undefined => {
   return normalized.startsWith('.ci/') && !normalized.includes('/node_modules/') ? normalized : undefined;
 };
 
-export const publicationBinding = (workflowId: string, registry: RegistryData): RegistryData['qualityReusableWorkflow'] =>
-  workflowId === 'release-publication-caller' ? registry.releasePublicationReusableWorkflow
-    : workflowId === 'asset-release-publication-caller' ? registry.assetReleasePublicationReusableWorkflow
-    : workflowId === 'package-publication-caller' ? registry.packagePublicationReusableWorkflow : undefined;
+const PUBLICATION_BINDINGS = {
+  'release-publication-caller': 'releasePublicationReusableWorkflow',
+  'asset-release-publication-caller': 'assetReleasePublicationReusableWorkflow',
+  'package-publication-caller': 'packagePublicationReusableWorkflow',
+} as const;
 
+export const publicationBinding = (workflowId: string, registry: RegistryData): ReusableBinding | undefined =>
+  Object.hasOwn(PUBLICATION_BINDINGS, workflowId) ? registry[PUBLICATION_BINDINGS[workflowId as keyof typeof PUBLICATION_BINDINGS]] : undefined;
+
+export const publicationBindings = (registry: RegistryData): ReusableBinding[] =>
+  Object.values(PUBLICATION_BINDINGS).flatMap((key) => registry[key] ?? []);
 
 export const conditionalExtensionSelected = (workflow: unknown, extension: ConditionalExtension): unknown => {
   const selected = valueAtPath(workflow, extension.selectorPath);

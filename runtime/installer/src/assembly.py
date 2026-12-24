@@ -14,7 +14,12 @@ import tempfile
 from pathlib import Path
 from types import ModuleType
 
-from builder_common import _checksum_bytes
+from builder_common import (
+    CANDIDATE_RECORD_NAME,
+    EVIDENCE_RECORD_NAME,
+    VERIFICATION_RECORD_NAME,
+    _checksum_bytes,
+)
 
 ROOT = Path(__file__).resolve().parent
 DIAGNOSTIC_REASONS = frozenset(json.loads((ROOT / "diagnostic-reasons.json").read_text(encoding="utf-8")))
@@ -182,6 +187,10 @@ def verify_native(candidate: Path, asset_name: str, manifest_name: str, artifact
         raise ValueError("installer-verification-failed")
 
 
+def build_identity_matches(build: dict, authority: dict, binding: dict) -> bool:
+    return build["schema_version"] == "1" and build["kind"] == "ci-release-build-manifest" and build["source_sha"] == authority["source_sha"] and build["version"] == authority["version"] and build["platform_id"] == binding["id"] and build["platform_target"] == binding["target"]
+
+
 def platform_record(request: dict, config: dict, output: Path, scratch: Path) -> None:
     standard = Path(request["standardBuildRoot"])
     build = read_json(standard / "asset-manifest.json")
@@ -191,7 +200,7 @@ def platform_record(request: dict, config: dict, output: Path, scratch: Path) ->
     target = NATIVE_TARGETS.get(build["platform_target"])
     binding = bindings.get(target)
     native_target = {("Linux", "x86_64"): "linux-x86_64", ("Darwin", "arm64"): "macos-arm64", ("Windows", "AMD64"): "windows-x86_64"}.get((platform.system(), platform.machine()))
-    if build["schema_version"] != "1" or build["kind"] != "ci-release-build-manifest" or build["source_sha"] != authority["source_sha"] or build["version"] != authority["version"] or target != native_target or binding is None or build["platform_id"] != binding["id"] or build["platform_target"] != binding["target"]:
+    if target != native_target or binding is None or not build_identity_matches(build, authority, binding):
         raise ValueError("installer-build-identity-invalid")
     if not isinstance(build["assets"], list) or len(build["assets"]) != 1:
         raise ValueError("installer-build-assets-invalid")
@@ -210,7 +219,7 @@ def platform_record(request: dict, config: dict, output: Path, scratch: Path) ->
     builder = load_builder("build-installer")
     candidate = output / "candidate"
     builder.assemble_candidate(source_dir=ROOT / "platform", manifest_path=manifest_path, output_dir=candidate, asset_name=entry["assetName"], source_revision=authority["source_sha"], assembly_id=request["assemblyId"])
-    record = read_json(candidate / "installer-asset-candidate.json")
+    record = read_json(candidate / CANDIDATE_RECORD_NAME)
     verify_native(candidate, entry["assetName"], record["manifest_name"], archive)
     verification = {"status": "passed", "suite": "native-offline-dry-run-v1", **{key: record[key] for key in ["asset_checksum", "source_revision", "manifest_checksum", "installer_source_checksum"]}}
     verification_path = scratch / "verification.json"
@@ -236,14 +245,14 @@ def checked_platforms(request: dict, config: dict, scratch: Path) -> dict[str, P
         observed_files = {p.name: digest(p) for p in candidate.iterdir()}
         if record["files"] != observed_files:
             raise InstallerDiagnosticError("installer-platform-evidence-invalid", obj(record["files"]), observed_files)
-        evidence = read_json(candidate / "installer-asset-evidence.json")
-        verification = read_json(candidate / "installer-verification-evidence.json")
+        evidence = read_json(candidate / EVIDENCE_RECORD_NAME)
+        verification = read_json(candidate / VERIFICATION_RECORD_NAME)
         if verification.get("status") != "passed" or verification.get("suite") != "native-offline-dry-run-v1" or evidence.get("asset_checksum") != "sha256:" + digest(candidate / entry["assetName"]):
             raise ValueError("installer-platform-evidence-invalid")
         standard = Path(request["standardBuildRoot"]) / ("release-build-" + bindings[target]["id"])
         build = read_json(standard / "asset-manifest.json")
         exact(build, {"schema_version", "kind", "source_sha", "version", "platform_id", "platform_target", "assets"})
-        if build["schema_version"] != "1" or build["kind"] != "ci-release-build-manifest" or build["source_sha"] != authority["source_sha"] or build["version"] != authority["version"] or build["platform_id"] != binding["id"] or build["platform_target"] != binding["target"] or len(build["assets"]) != 1:
+        if not build_identity_matches(build, authority, binding) or len(build["assets"]) != 1:
             raise ValueError("installer-build-identity-invalid")
         asset = obj(build["assets"][0])
         exact(asset, {"path", "sha256", "checksum_path"})
@@ -258,7 +267,7 @@ def checked_platforms(request: dict, config: dict, scratch: Path) -> dict[str, P
         rebuilt = scratch / target
         builder = load_builder("build-installer")
         builder.assemble_candidate(source_dir=ROOT / "platform", manifest_path=expected_manifest, output_dir=rebuilt, asset_name=entry["assetName"], source_revision=authority["source_sha"], assembly_id=request["assemblyId"])
-        builder.finalize_evidence(output_dir=rebuilt, verification_evidence_path=candidate / "installer-verification-evidence.json")
+        builder.finalize_evidence(output_dir=rebuilt, verification_evidence_path=candidate / VERIFICATION_RECORD_NAME)
         rebuilt_files = {p.name: digest(p) for p in rebuilt.iterdir()}
         if record["files"] != rebuilt_files:
             raise InstallerDiagnosticError("installer-provider-candidate-mismatch", rebuilt_files, obj(record["files"]))
@@ -307,7 +316,7 @@ def assemble(request: dict, config: dict, output: Path, scratch: Path) -> None:
     candidates = checked_platforms(request, config, scratch)
     verified_assets = []
     for target, candidate in candidates.items():
-        evidence = read_json(candidate / "installer-asset-evidence.json")
+        evidence = read_json(candidate / EVIDENCE_RECORD_NAME)
         for asset_name in [config["platforms"][target]["assetName"], f"manifest-{target}.json"]:
             verified_assets.append((candidate / asset_name, evidence))
     if config["useCase"] == "github-release-native-shared":
@@ -317,12 +326,12 @@ def assemble(request: dict, config: dict, output: Path, scratch: Path) -> None:
         wrapper_candidates = {target: candidates[target] for target in config["sharedWrapper"]["deliveryUrls"]}
         paths = {target: path / config["platforms"][target]["assetName"] for target, path in wrapper_candidates.items()}
         builder.assemble_candidate(source_dir=ROOT / "wrapper", installer_paths=paths, installer_urls=config["sharedWrapper"]["deliveryUrls"], output_dir=candidate, asset_name=wrapper_name, source_revision=request["authority"]["source_sha"], assembly_id=request["assemblyId"])
-        record = read_json(candidate / "installer-asset-candidate.json")
+        record = read_json(candidate / CANDIDATE_RECORD_NAME)
         verify_wrapper(request, config, candidate / wrapper_name, wrapper_candidates, scratch)
         verification_path = scratch / "wrapper-verification.json"
         write_json(verification_path, {"status": "passed", "suite": "shared-exact-payload-v1", "wrapper_checksum": record["asset_checksum"], "source_revision": record["source_revision"], "platform_installer_checksums": {target: "sha256:" + digest(file) for target, file in paths.items()}})
         builder.finalize_evidence(output_dir=candidate, verification_evidence_path=verification_path)
-        verified_assets.append((candidate / wrapper_name, read_json(candidate / "installer-asset-evidence.json")))
+        verified_assets.append((candidate / wrapper_name, read_json(candidate / EVIDENCE_RECORD_NAME)))
     assets = [publish_record(request, output, asset, evidence) for asset, evidence in verified_assets]
     write_json(output / "supplemental-manifest.json", {"schema_version": "1", "kind": "ci-github-supplemental-handoff", "owner_contract": OWNER_CONTRACT, "source_sha": request["authority"]["source_sha"], "version": request["authority"]["version"], "assets": assets})
 

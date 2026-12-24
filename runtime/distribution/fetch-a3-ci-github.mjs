@@ -86,6 +86,12 @@ const RAW_ORIGIN = 'https://raw.githubusercontent.com';
 const MANIFEST_ASSET = 'a3-ci-github-distribution-manifest.json';
 
 const sha256 = (value) => createHash('sha256').update(value).digest('hex');
+const assertManifestFile = (manifest, sourcePath, bytes, reason, stage) => {
+  const expected = manifest.files[sourcePath];
+  const observed = sha256(bytes);
+  if (bytes.length === expected.size && observed === expected.sha256) return;
+  throw new DistributionError(`${reason}:${sourcePath}`, { diagnostics: { stage, input: 'manifest.files', sourceRevision: manifest.sourceRevision, field: sourcePath, expected_size: expected.size, observed_size: bytes.length, expected_sha256: expected.sha256, observed_sha256: observed } });
+};
 const jsonBytes = (value) => Buffer.from(`${JSON.stringify(value, null, 2)}\n`);
 const normalizeRelative = (value) => {
   if (typeof value !== 'string' || value === '' || value.includes('\0')) {
@@ -408,10 +414,7 @@ export const fetchDistribution = async ({
         const prefix = `${manifest.rawOrigin}/${manifest.repository}/${manifest.sourceRevision}/`;
         bytes = await download(url, prefix);
       }
-      const expected = manifest.files[sourcePath];
-      if (bytes.length !== expected.size || sha256(bytes) !== expected.sha256) {
-        throw new DistributionError(`distribution-file-integrity-mismatch:${sourcePath}`, { diagnostics: { stage: 'asset-download-validation', input: 'manifest.files', sourceRevision: manifest.sourceRevision, field: sourcePath, expected_size: expected.size, observed_size: bytes.length, expected_sha256: expected.sha256, observed_sha256: sha256(bytes) } });
-      }
+      assertManifestFile(manifest, sourcePath, bytes, 'distribution-file-integrity-mismatch', 'asset-download-validation');
       const target = inside(stagingRoot, sourcePath);
       fs.mkdirSync(path.dirname(target), { recursive: true });
       fs.writeFileSync(target, bytes, { flag: 'wx' });
@@ -561,9 +564,7 @@ const loadFetchedDistribution = (projectRoot, sourceRevision) => {
     assertResolvedInside(root, localFile, `distribution-local-file-outside-root:${sourcePath}`);
     regularFile(localFile, `distribution-local-file-not-regular:${sourcePath}`);
     const bytes = fs.readFileSync(localFile);
-    if (bytes.length !== expected.size || sha256(bytes) !== expected.sha256) {
-      throw new DistributionError(`distribution-local-file-integrity-mismatch:${sourcePath}`, { diagnostics: { stage: 'local-file-verification', input: 'manifest.files', sourceRevision: manifest.sourceRevision, field: sourcePath, expected_size: expected.size, observed_size: bytes.length, expected_sha256: expected.sha256, observed_sha256: sha256(bytes) } });
-    }
+    assertManifestFile(manifest, sourcePath, bytes, 'distribution-local-file-integrity-mismatch', 'local-file-verification');
   }
   const selectedPaths = new Set(selectedAssets.flatMap((asset) => asset.files.map(({ sourcePath }) => sourcePath)));
   if (selectedPaths.size !== receipt.files.length || new Set(receipt.files).size !== receipt.files.length
@@ -585,6 +586,11 @@ export const verifyFetchedDistribution = ({ projectRoot, sourceRevision }) => {
   };
 };
 
+const destinationAction = (destinationSha256, generatedSha256, prior) => {
+  if (destinationSha256 === null) return 'create';
+  if (destinationSha256 === generatedSha256) return 'reuse';
+  return prior?.appliedSha256 === destinationSha256 ? 'update' : 'conflict';
+};
 const digestIfFile = (filename) => {
   if (!fs.existsSync(filename)) return null;
   regularFile(filename, `distribution-destination-not-regular:${filename}`);
@@ -694,13 +700,8 @@ export const planDistributionApplication = ({ projectRoot, sourceRevision, reque
         } catch (error) { throw templateRuntimeFailure(error, 'template-render'); }
       }
       const generatedSha256 = generatedContent === undefined ? sourceSha256 : sha256(Buffer.from(generatedContent));
-      let action = 'create';
-      if (template && destinationSha256 !== null && !ownedDestination) action = 'conflict';
-      else if (destinationSha256 === generatedSha256) action = 'reuse';
-      else if (destinationSha256 !== null) {
-        const prior = priorAssets.get(file.destination);
-        action = prior?.appliedSha256 === destinationSha256 ? 'update' : 'conflict';
-      }
+      const action = template && destinationSha256 !== null && !ownedDestination ? 'conflict'
+        : destinationAction(destinationSha256, generatedSha256, priorAssets.get(file.destination));
       actions.push({
         assetId: asset.id,
         sourcePath: file.sourcePath,
@@ -743,8 +744,7 @@ export const planDistributionApplication = ({ projectRoot, sourceRevision, reque
       const generatedContent = yamlRuntime.stringify(projection);
       const generatedSha256 = sha256(Buffer.from(generatedContent));
       const destinationSha256 = digestIfFile(absolute);
-      const action = destinationSha256 === null ? 'create' : destinationSha256 === generatedSha256 ? 'reuse'
-        : priorAssets.get(destination)?.appliedSha256 === destinationSha256 ? 'update' : 'conflict';
+      const action = destinationAction(destinationSha256, generatedSha256, priorAssets.get(destination));
       actions.push({ assetId: registryAsset.id, sourcePath: registrySource, destination,
         sourceSha256: sha256(fs.readFileSync(inside(loaded.root, registrySource))), destinationSha256,
         action, generatedSha256, generatedContent });

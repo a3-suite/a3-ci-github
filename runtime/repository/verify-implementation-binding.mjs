@@ -1,6 +1,9 @@
 import { DiagnosticError } from '../diagnostics/failure.mjs';
 import { execFileSync } from 'node:child_process';
 
+export const FULL_SHA = /^[0-9a-f]{40}$/;
+export const RELEASE_TAG = /^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
+
 // The branch strategy owns how the tagged source reaches main, so a squash may leave the implementation outside the tag's ancestry.
 // Consumers still fetch the pinned SHA, so it must stay reachable from a provider branch or tag; checkout's PR merge refs are temporary.
 export function assertImplementationReachable(git, implementationSha) {
@@ -20,8 +23,8 @@ export const executionClosurePathspecs = (actionPaths) => [...new Set(actionPath
 // Git tree identities include bytes and modes, without checkout line-ending transformations.
 export function verifyImplementationBinding(root, binding, actionPaths, { sourceRevision, sourceTree = sourceRevision } = {}) {
   const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: 'pipe' }).trim();
-  if (!/^[0-9a-f]{40}$/.test(binding.exactRef) || !/^[0-9a-f]{40}$/.test(sourceRevision)
-      || !/^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/.test(binding.releaseTag)) throw new DiagnosticError('implementation-binding-identity-invalid', { diagnostics: { field: 'implementation-binding', expected: 'full-sha-and-semver-tag', observed: 'invalid' } });
+  if (!FULL_SHA.test(binding.exactRef) || !FULL_SHA.test(sourceRevision)
+      || !RELEASE_TAG.test(binding.releaseTag)) throw new DiagnosticError('implementation-binding-identity-invalid', { diagnostics: { field: 'implementation-binding', expected: 'full-sha-and-semver-tag', observed: 'invalid' } });
   assertImplementationReachable(git, binding.exactRef);
   if (git('cat-file', '-t', sourceRevision) !== 'commit') throw new DiagnosticError('implementation-binding-commit-required', { diagnostics: { field: 'implementation-binding', expected: 'commit-objects', observed: 'missing-or-not-commit' } });
   const version = git('show', `${sourceTree}:VERSION`);

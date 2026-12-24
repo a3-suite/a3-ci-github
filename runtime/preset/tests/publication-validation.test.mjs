@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { describe, expect, test, vi } from 'vitest';
 import { parse } from 'yaml';
 import { supplementalOwnerAdapterEntrypoint, validateCaller, validateReleasePublicationFlow } from '../publication-validation.ts';
-import { createReport } from '../validation-report.ts';
+import { createInspectionContext, createReport } from '../validation-report.ts';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stringify } from 'yaml';
@@ -59,8 +59,7 @@ describe("contract.ci-preset-assurance.verification", () => {
       const run = (value) => {
         fs.writeFileSync(filename, stringify(value));
         const report = createReport();
-        inspectWorkflowAsset({ root, registry, parsed: new Map(), report,
-          actionByPath: new Map(registry.actionTargets.map(target => [`${registry.actionRepository}/${target.actionPath}`, target])) }, preset, asset, new Set());
+        inspectWorkflowAsset(createInspectionContext(root, registry, report), preset, asset, new Set());
         return report;
       };
       expect(run(workflow).missingSettings.some(item => item.path === '.ci/trusted/ci-release-publish.sh')).toBe(false);
@@ -262,8 +261,7 @@ describe("publication-validation", () => {
           fs.writeFileSync(file, stringify(workflow));
           const report = createReport();
           const observed = new Set();
-          inspectWorkflowAsset({ root, registry, parsed: new Map(), report,
-            actionByPath: new Map(registry.actionTargets.map(target => [`${registry.actionRepository}/${target.actionPath}`, target])) }, preset, selected, observed);
+          inspectWorkflowAsset(createInspectionContext(root, registry, report), preset, selected, observed);
           expect(observed.has('ci-workflow-identity')).toBe(false);
           return report;
         };
@@ -351,12 +349,12 @@ describe("publication-validation", () => {
       const run = (value) => {
         fs.writeFileSync(filename, stringify(value));
         const report = createReport();
-        const parsed = new Map();
+        const context = createInspectionContext(root, registry, report);
+        const { parsed } = context;
         const observed = new Set();
-        inspectWorkflowAsset({ root, registry, parsed, report,
-          actionByPath: new Map(registry.actionTargets.map(target => [`${registry.actionRepository}/${target.actionPath}`, target])) }, preset, asset, observed);
-        validateCaller(asset.destination, value, parsed, report);
-        validateQualityPreset({ root, registry, parsed, report }, preset);
+        inspectWorkflowAsset(context, preset, asset, observed);
+        validateCaller(asset.destination, value, parsed, () => undefined, report);
+        validateQualityPreset(context, preset);
         return { report, parsed, observed };
       };
       const pending = run(caller);
@@ -429,10 +427,9 @@ describe("publication-validation", () => {
       fs.copyFileSync(path.join(repository, request.source), path.join(root, request.destination));
       const run = (value) => {
         fs.writeFileSync(filename, stringify(value));
-        const report = createReport(); const parsed = new Map(); const observed = new Set();
-        inspectWorkflowAsset({ root, registry, parsed, report,
-          actionByPath: new Map(registry.actionTargets.map(target => [`${registry.actionRepository}/${target.actionPath}`, target])) }, preset, asset, observed);
-        validateCaller(asset.destination, value, parsed, report);
+        const report = createReport(); const context = createInspectionContext(root, registry, report); const { parsed } = context; const observed = new Set();
+        inspectWorkflowAsset(context, preset, asset, observed);
+        validateCaller(asset.destination, value, parsed, () => undefined, report);
         return { report, parsed, observed };
       };
       expect(run(caller).report.missingSettings.some(item => item.message.includes('publication reusable workflow is pending-release'))).toBeTruthy();
@@ -506,9 +503,7 @@ describe("publication-validation", () => {
         caller.jobs.publish.with.release_skills_config_path = value;
         fs.writeFileSync(filename, stringify(caller));
         const report = createReport();
-        const parsed = new Map();
-        inspectWorkflowAsset({ root, registry, parsed, report,
-          actionByPath: new Map(registry.actionTargets.map(target => [`${registry.actionRepository}/${target.actionPath}`, target])) }, preset, asset, new Set());
+        inspectWorkflowAsset(createInspectionContext(root, registry, report), preset, asset, new Set());
         const workflows = model();
         workflows.get(asset.destination).jobs.publish.with.release_skills_config_path = value;
         const flow = inspect(workflows);
@@ -542,7 +537,7 @@ describe("publication-validation", () => {
         const workflows = model();
         workflows.get(callerPath).jobs.publish.with.release_skills_config_path = value;
         const report = createReport();
-        collectSemanticCandidates(root, [], [], new Map([[callerPath, workflows.get(callerPath)]]), registry, report);
+        collectSemanticCandidates(root, [], [], new Map([[callerPath, workflows.get(callerPath)]]), [], registry, report);
         return report.semanticCandidates.filter(item => item.kind === 'unclassified-directory-asset').map(item => item.path);
       };
       // Act
@@ -574,7 +569,7 @@ describe("publication-validation", () => {
         const workflows = model();
         Object.assign(workflows.get(callerPath).jobs.publish.with, { supplemental_release_asset_enabled: true, supplemental_release_asset_owner_contract: 'installer.asset-assembly-evidence-contract', supplemental_release_asset_implementation: 'standard-installer', supplemental_release_asset_config_path: configPath });
         const report = createReport();
-        collectSemanticCandidates(root, [], [], new Map([[callerPath, workflows.get(callerPath)]]), registry, report);
+        collectSemanticCandidates(root, [], [], new Map([[callerPath, workflows.get(callerPath)]]), [], registry, report);
         return report.semanticCandidates.filter(item => item.kind === 'unclassified-directory-asset').map(item => item.path);
       };
       // Act

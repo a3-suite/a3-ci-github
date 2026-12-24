@@ -15,6 +15,8 @@ type InspectionContext = {
   registry: RegistryData;
   actionByPath: Map<string, ActionTarget>;
   parsed: Map<string, ValueMap>;
+  // Publication callers whose fixed callee was resolved; only their findings map back to the caller inputs.
+  publicationCallees: Array<{ callerPath: string; executionPath: string; envInputs: Map<string, string> }>;
   report: Report;
 };
 
@@ -52,6 +54,16 @@ export const createReport = (): Report => ({
   evidence: [],
   semanticReviewRequired: false,
   semanticCandidates: [],
+});
+
+export const createInspectionContext = (root: string, registry: RegistryData, report: Report): InspectionContext => ({
+  root,
+  registry,
+  actionByPath: new Map(registry.actionTargets.map((target) =>
+    [`${registry.actionRepository}/${target.actionPath}`, target])),
+  parsed: new Map(),
+  publicationCallees: [],
+  report,
 });
 
 export type { SemanticCandidate, InspectionContext, Report };

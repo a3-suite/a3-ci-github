@@ -18,21 +18,22 @@ const readJson = (file: string): Record<string, any> => {
   catch (cause) { throw new DiagnosticError('release-publication-json-invalid', { cause, diagnostics: { field: 'declared-json-file', expected: 'json-object', observed: 'invalid-json' } }); }
 };
 
+const invalidExpiry = (): DiagnosticError => new DiagnosticError('approval expiry is not a valid RFC 3339 timestamp', { diagnosticCode: 'approval-expiry-is-not-a-valid-rfc-3339-timestamp' });
 export const parseFutureRfc3339 = (value: string, now = Date.now()): number => {
   const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|([+-])(\d{2}):(\d{2}))$/.exec(value);
-  if (!match) throw new DiagnosticError('approval expiry is not a valid RFC 3339 timestamp', { diagnosticCode: 'approval-expiry-is-not-a-valid-rfc-3339-timestamp' });
+  if (!match) throw invalidExpiry();
   const [, y, mo, d, h, mi, s, fraction = '', zone, sign, oh = '0', om = '0'] = match;
   const [year, month, day, hour, minute, second, offsetHour, offsetMinute] = [y, mo, d, h, mi, s, oh, om].map(Number);
-  if (year === 0 || month < 1 || month > 12 || hour > 23 || minute > 59 || second > 60 || offsetHour > 23 || offsetMinute > 59) throw new DiagnosticError('approval expiry is not a valid RFC 3339 timestamp', { diagnosticCode: 'approval-expiry-is-not-a-valid-rfc-3339-timestamp' });
+  if (year === 0 || month < 1 || month > 12 || hour > 23 || minute > 59 || second > 60 || offsetHour > 23 || offsetMinute > 59) throw invalidExpiry();
   const calendar = new Date(0);
   calendar.setUTCFullYear(year, month - 1, day);
   calendar.setUTCHours(hour, minute, Math.min(second, 59), Number((fraction + '000').slice(0, 3)));
-  if (calendar.getUTCFullYear() !== year || calendar.getUTCMonth() !== month - 1 || calendar.getUTCDate() !== day || calendar.getUTCHours() !== hour || calendar.getUTCMinutes() !== minute || calendar.getUTCSeconds() !== Math.min(second, 59)) throw new DiagnosticError('approval expiry is not a valid RFC 3339 timestamp', { diagnosticCode: 'approval-expiry-is-not-a-valid-rfc-3339-timestamp' });
+  if (calendar.getUTCFullYear() !== year || calendar.getUTCMonth() !== month - 1 || calendar.getUTCDate() !== day || calendar.getUTCHours() !== hour || calendar.getUTCMinutes() !== minute || calendar.getUTCSeconds() !== Math.min(second, 59)) throw invalidExpiry();
   const offset = zone === 'Z' ? 0 : (offsetHour * 60 + offsetMinute) * (sign === '+' ? 1 : -1);
   const base = calendar.getTime() - offset * 60_000;
   if (second === 60) {
     const utc = new Date(base);
-    if (utc.getUTCHours() !== 23 || utc.getUTCMinutes() !== 59 || !((utc.getUTCMonth() === 5 && utc.getUTCDate() === 30) || (utc.getUTCMonth() === 11 && utc.getUTCDate() === 31))) throw new DiagnosticError('approval expiry is not a valid RFC 3339 timestamp', { diagnosticCode: 'approval-expiry-is-not-a-valid-rfc-3339-timestamp' });
+    if (utc.getUTCHours() !== 23 || utc.getUTCMinutes() !== 59 || !((utc.getUTCMonth() === 5 && utc.getUTCDate() === 30) || (utc.getUTCMonth() === 11 && utc.getUTCDate() === 31))) throw invalidExpiry();
   }
   const epoch = base + (second === 60 ? 1000 : 0);
   if (!Number.isFinite(epoch) || epoch <= now) throw new DiagnosticError('approval is expired', { diagnosticCode: 'approval-is-expired' });

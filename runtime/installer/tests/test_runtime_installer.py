@@ -121,6 +121,10 @@ class RuntimeInstallerTest(unittest.TestCase):
         manifest_path = root / f"manifest-{version}.json"
         manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
         output = root / f"output-{version}"
+        self._assemble(manifest_path, output, "installer.ps1" if sys.platform == "win32" else "installer.sh")
+        return output, _sha(manifest_path), state
+
+    def _assemble(self, manifest_path: Path, output: Path, asset_name: str) -> None:
         built = subprocess.run(
             [
                 sys.executable,
@@ -133,7 +137,7 @@ class RuntimeInstallerTest(unittest.TestCase):
                 "--output-dir",
                 str(output),
                 "--asset-name",
-                "installer.ps1" if sys.platform == "win32" else "installer.sh",
+                asset_name,
                 "--source-revision",
                 REVISION,
                 "--assembly-id",
@@ -144,7 +148,6 @@ class RuntimeInstallerTest(unittest.TestCase):
             check=False,
         )
         self.assertEqual(built.returncode, 0, built.stderr)
-        return output, _sha(manifest_path), state
 
     def _run(
         self,
@@ -513,29 +516,7 @@ class RuntimeInstallerTest(unittest.TestCase):
             manifest_path = root / "manifest.json"
             manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
             output = root / "output"
-            built = subprocess.run(
-                [
-                    sys.executable,
-                    str(BUILDER),
-                    "assemble",
-                    "--source-dir",
-                    str(SOURCE),
-                    "--manifest",
-                    str(manifest_path),
-                    "--output-dir",
-                    str(output),
-                    "--asset-name",
-                    "installer.sh",
-                    "--source-revision",
-                    REVISION,
-                    "--assembly-id",
-                    "assembly-1",
-                ],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            self.assertEqual(built.returncode, 0, built.stderr)
+            self._assemble(manifest_path, output, "installer.sh")
             environment = os.environ.copy()
             environment["HOME"] = str(home)
             completed = subprocess.run(
@@ -693,29 +674,7 @@ class RuntimeInstallerTest(unittest.TestCase):
         manifest_path = root / "manifest.json"
         manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
         output = root / "output"
-        built = subprocess.run(
-            [
-                sys.executable,
-                str(BUILDER),
-                "assemble",
-                "--source-dir",
-                str(SOURCE),
-                "--manifest",
-                str(manifest_path),
-                "--output-dir",
-                str(output),
-                "--asset-name",
-                "installer.sh",
-                "--source-revision",
-                REVISION,
-                "--assembly-id",
-                "assembly-1",
-            ],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        self.assertEqual(built.returncode, 0, built.stderr)
+        self._assemble(manifest_path, output, "installer.sh")
         return output, artifact, target
 
     def _run_per_user(
@@ -822,29 +781,7 @@ class RuntimeInstallerTest(unittest.TestCase):
         manifest_path = root / "manifest.json"
         manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
         output = root / "output"
-        built = subprocess.run(
-            [
-                sys.executable,
-                str(BUILDER),
-                "assemble",
-                "--source-dir",
-                str(SOURCE),
-                "--manifest",
-                str(manifest_path),
-                "--output-dir",
-                str(output),
-                "--asset-name",
-                "installer.ps1",
-                "--source-revision",
-                REVISION,
-                "--assembly-id",
-                "assembly-1",
-            ],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        self.assertEqual(built.returncode, 0, built.stderr)
+        self._assemble(manifest_path, output, "installer.ps1")
         return output, artifact
 
     @unittest.skipUnless(

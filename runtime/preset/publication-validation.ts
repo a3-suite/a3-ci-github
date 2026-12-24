@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { SOURCE_ROOT, parseYaml } from './preset-registry.ts';
 import { add, createReport } from './validation-report.ts';
-import { map, strings } from './preset-model.ts';
+import { jobSteps, map, strings } from './preset-model.ts';
 import type { ValueMap } from './preset-model.ts';
 import type { Report } from './validation-report.ts';
 import { effectivePermissions, on, permissionRank, uses } from './workflow-validation.ts';
@@ -78,7 +78,8 @@ const workflowCallRequired = (workflow: ValueMap): { inputs: string[]; secrets: 
 const validateCaller = (
   callerPath: string,
   caller: ValueMap,
-  workflows: Map<string, ValueMap>,
+  callees: Map<string, ValueMap>,
+  projectWorkflow: (workflowPath: string) => ValueMap | undefined,
   report: Report,
 ): void => {
   for (const [jobName, jobValue] of Object.entries(map(caller.jobs))) {
@@ -86,8 +87,9 @@ const validateCaller = (
     if (typeof job.uses !== 'string') continue;
     const remote = job.uses.match(/^a3-suite\/a3-ci-github\/\.github\/workflows\/ci-(release|asset-release|package)-publication\.yml@/);
     if (!remote && !job.uses.startsWith('./.github/workflows/')) continue;
-    const targetPath = remote ? `.github/workflows/${remote[1]}-publication.yml` : job.uses.slice(2);
-    const target = workflows.get(targetPath);
+    const target = remote
+      ? callees.get(`.github/workflows/${remote[1]}-publication.yml`)
+      : projectWorkflow(job.uses.slice(2));
     if (!target) continue;
     const required = workflowCallRequired(target);
     for (const input of required.inputs) {
@@ -130,7 +132,7 @@ const validateCaller = (
 
 // The triggering run must be verified before any of its artifacts is downloaded.
 const verifiesTriggerFirst = (job: ValueMap, actionPath: string): boolean => {
-  const steps = (Array.isArray(job.steps) ? job.steps as unknown[] : []).map(map);
+  const steps = jobSteps(job);
   const trigger = steps.findIndex((step) => typeof step.uses === 'string' && step.uses.includes(`/${actionPath}@`) && map(step.with).operation === 'verify-trigger');
   const download = steps.findIndex((step) => typeof step.uses === 'string' && step.uses.startsWith('actions/download-artifact@'));
   return trigger >= 0 && (download < 0 || trigger < download);
@@ -138,8 +140,7 @@ const verifiesTriggerFirst = (job: ValueMap, actionPath: string): boolean => {
 
 const workflowActionOperations = (workflow: ValueMap, actionPath: string): string[] =>
   Object.values(map(workflow.jobs))
-    .flatMap((job) => Array.isArray(map(job).steps) ? map(job).steps as unknown[] : [])
-    .map(map)
+    .flatMap((job) => jobSteps(map(job)))
     .filter((step) => typeof step.uses === 'string' && step.uses.includes(`/${actionPath}@`))
     .map((step) => map(step.with).operation)
     .filter((operation): operation is string => typeof operation === 'string');
@@ -175,18 +176,18 @@ const validatePublicationConcurrency = (
   }
 };
 
-const validatePackagePublicationFlow = (
-  workflows: Map<string, ValueMap>,
+// Every privileged caller admits exactly one request workflow and verifies that run before it reads the request.
+const validateRequestAdmission = (
+  callerPath: string,
+  caller: ValueMap,
+  { requestWorkflow, actionPath, verifyOperation }: { requestWorkflow: string; actionPath: string; verifyOperation: string },
   report: Report,
 ): void => {
-  const requestPath = '.github/workflows/package-publication-request.yml';
-  const callerPath = '.github/workflows/package-publication-caller.yml';
-  const caller = workflows.get(callerPath);
-  if (!workflows.get(requestPath) || !caller) return;
+  const label = requestWorkflow.replace(/-request$/, '').replaceAll('-', ' ');
   const triggerWorkflows = strings(map(on(caller).workflow_run).workflows);
-  if (triggerWorkflows.length !== 1 || triggerWorkflows[0] !== 'package-publication-request') add(report.mismatches, {
+  if (triggerWorkflows.length !== 1 || triggerWorkflows[0] !== requestWorkflow) add(report.mismatches, {
     path: `${callerPath}:on.workflow_run.workflows`,
-    message: 'package publication caller must only accept package-publication-request',
+    message: `${label} caller must only accept ${requestWorkflow}`,
     settingLocation: callerPath,
   });
   const validateJob = map(map(caller.jobs)['validate-request']);
@@ -195,16 +196,29 @@ const validatePackagePublicationFlow = (
     message: 'trigger conclusion must be validated as a failure, not skipped at job level',
     settingLocation: callerPath,
   });
-  if (!verifiesTriggerFirst(validateJob, 'actions/ci-package-publication-request')) add(report.missingSettings, {
+  if (!verifiesTriggerFirst(validateJob, actionPath)) add(report.missingSettings, {
     path: `${callerPath}:jobs.validate-request.steps`,
-    message: 'package publication caller must run verify-trigger before downloading the request artifact',
+    message: `${label} caller must run verify-trigger before downloading the request artifact`,
     settingLocation: callerPath,
   });
-  if (!workflowActionOperations(caller, 'actions/ci-package-publication-request').includes('verify')) add(report.missingSettings, {
+  if (!workflowActionOperations(caller, actionPath).includes(verifyOperation)) add(report.missingSettings, {
     path: `${callerPath}:jobs.validate-request.steps`,
-    message: 'package publication caller is missing Action request verification',
+    message: `${label} caller is missing Action request verification`,
     settingLocation: callerPath,
   });
+};
+
+const validatePackagePublicationFlow = (
+  workflows: Map<string, ValueMap>,
+  report: Report,
+): void => {
+  const requestPath = '.github/workflows/package-publication-request.yml';
+  const callerPath = '.github/workflows/package-publication-caller.yml';
+  const caller = workflows.get(callerPath);
+  if (!workflows.get(requestPath) || !caller) return;
+  validateRequestAdmission(callerPath, caller, {
+    requestWorkflow: 'package-publication-request', actionPath: 'actions/ci-package-publication-request', verifyOperation: 'verify',
+  }, report);
 };
 
 const validateReleaseRequestWorkflow = (
@@ -292,29 +306,10 @@ const validateReleaseCallerWorkflow = (
   caller: ValueMap,
   report: Report,
 ): ValueMap => {
-  const triggerWorkflows = strings(map(on(caller).workflow_run).workflows);
-  if (triggerWorkflows.length !== 1 || triggerWorkflows[0] !== 'release-publication-request') add(report.mismatches, {
-    path: `${callerPath}:on.workflow_run.workflows`,
-    message: 'release publication caller must only accept release-publication-request',
-    settingLocation: callerPath,
-  });
+  validateRequestAdmission(callerPath, caller, {
+    requestWorkflow: 'release-publication-request', actionPath: 'actions/ci-release-publication-control', verifyOperation: 'verify-publication-request',
+  }, report);
   const callerJobs = map(caller.jobs);
-  const validateJob = map(callerJobs['validate-request']);
-  if (Object.prototype.hasOwnProperty.call(validateJob, 'if')) add(report.mismatches, {
-    path: `${callerPath}:jobs.validate-request.if`,
-    message: 'trigger conclusion must be validated as a failure, not skipped at job level',
-    settingLocation: callerPath,
-  });
-  if (!verifiesTriggerFirst(validateJob, 'actions/ci-release-publication-control')) add(report.missingSettings, {
-    path: `${callerPath}:jobs.validate-request.steps`,
-    message: 'release publication caller must run verify-trigger before downloading the request artifact',
-    settingLocation: callerPath,
-  });
-  if (!workflowActionOperations(caller, 'actions/ci-release-publication-control').includes('verify-publication-request')) add(report.missingSettings, {
-    path: `${callerPath}:jobs.validate-request.steps`,
-    message: 'release publication caller is missing Action request verification',
-    settingLocation: callerPath,
-  });
   const publishWith = map(map(callerJobs.publish).with);
   if (publishWith.publication_request_run_id !== '${{ github.event.workflow_run.id }}') add(report.mismatches, {
     path: `${callerPath}:jobs.publish.with.publication_request_run_id`,
@@ -463,7 +458,7 @@ const validatePublicationControlSurface = (
   }
   const publicationJobs = map(publication.jobs);
   const authorityJob = map(publicationJobs.authority);
-  const authoritySteps = Array.isArray(authorityJob.steps) ? authorityJob.steps.map(map) : [];
+  const authoritySteps = jobSteps(authorityJob);
   const standardAuthority = authoritySteps.find((step) => step.id === 'authority');
   const expectedAuthorityInputs = {
     'root-directory': '.',
@@ -520,7 +515,7 @@ const validateSupplementalBuildStep = (
   buildJob: ValueMap,
   report: Report,
 ): void => {
-  const buildSteps = Array.isArray(buildJob.steps) ? buildJob.steps.map(map) : [];
+  const buildSteps = jobSteps(buildJob);
   const supplementalPlatformVerification = buildSteps.find(
     (step) => step.name === 'Build and verify supplemental Release asset platform',
   );
@@ -554,8 +549,7 @@ const validateSupplementalAssemblyStep = (
   report: Report,
   jobCondition: (condition: unknown) => boolean = ownerAdapterJobCondition,
 ): void => {
-  const supplementalAssetSteps = Array.isArray(supplementalAssetJob.steps)
-    ? supplementalAssetJob.steps.map(map) : [];
+  const supplementalAssetSteps = jobSteps(supplementalAssetJob);
   const supplementalAssembly = supplementalAssetSteps.find(
     (step) => step.name === 'Build and verify supplemental Release asset',
   );
@@ -578,7 +572,7 @@ const validateSupplementalAssemblyStep = (
 export const supplementalOwnerAdapterEntrypoint = (publication: ValueMap): string | undefined => {
   const jobs = map(publication.jobs);
   const authority = map(jobs.authority);
-  const authoritySteps = Array.isArray(authority.steps) ? authority.steps.map(map) : [];
+  const authoritySteps = jobSteps(authority);
   const config = authoritySteps.find(step => step.id === 'config');
   if (typeof config?.uses !== 'string'
     || !config.uses.startsWith('a3-suite/a3-ci-github/actions/ci-config-snapshot@')
@@ -600,6 +594,16 @@ export const supplementalOwnerAdapterEntrypoint = (publication: ValueMap): strin
   return expectedSupplementalAssetSnapshot.CI_SUPPLEMENTAL_RELEASE_ASSET_ADAPTER;
 };
 
+const validateSummaryJob = (publicationPath: string, summaryJob: ValueMap, label: string, report: Report): void => {
+  if (!strings(summaryJob.needs).includes('quality')
+    || !strings(summaryJob.needs).includes('supplemental-asset')
+    || summaryJob.if !== 'always()') add(report.mismatches, {
+    path: `${publicationPath}:jobs.summary`,
+    message: `${label} summary must always collect quality and supplemental asset results`,
+    settingLocation: publicationPath,
+  });
+};
+
 const validateReleaseJobGraph = (
   publicationPath: string,
   publication: ValueMap,
@@ -609,7 +613,6 @@ const validateReleaseJobGraph = (
   const qualityJob = map(publicationJobs.quality);
   const buildJob = map(publicationJobs.build);
   const assembleJob = map(publicationJobs.assemble);
-  const summaryJob = map(publicationJobs.summary);
   if (Object.keys(qualityJob).length === 0) add(report.missingSettings, {
     path: `${publicationPath}:jobs.quality`,
     message: 'release publication quality job is missing',
@@ -629,7 +632,7 @@ const validateReleaseJobGraph = (
   }
   validateSupplementalBuildStep(publicationPath, buildJob, report);
   validateSupplementalAssemblyStep(publicationPath, map(publicationJobs['supplemental-asset']), report);
-  const standardInstaller = (Array.isArray(assembleJob.steps) ? assembleJob.steps.map(map) : [])
+  const standardInstaller = jobSteps(assembleJob)
     .find(step => step.name === 'Assemble standard installer');
   if (standardInstaller?.if !== "inputs.supplemental_release_asset_enabled && inputs.supplemental_release_asset_implementation == 'standard-installer'"
     || !supplementalActionMatches(standardInstaller, {
@@ -672,13 +675,7 @@ const validateReleaseJobGraph = (
       settingLocation: publicationPath,
     });
   }
-  if (!strings(summaryJob.needs).includes('quality')
-    || !strings(summaryJob.needs).includes('supplemental-asset')
-    || summaryJob.if !== 'always()') add(report.mismatches, {
-    path: `${publicationPath}:jobs.summary`,
-    message: 'release summary must always collect quality and supplemental asset results',
-    settingLocation: publicationPath,
-  });
+  validateSummaryJob(publicationPath, map(publicationJobs.summary), 'release', report);
 };
 
 const validateAssetReleaseJobGraph = (
@@ -689,7 +686,6 @@ const validateAssetReleaseJobGraph = (
   const publicationJobs = map(publication.jobs);
   const qualityJob = map(publicationJobs.quality);
   const assembleJob = map(publicationJobs.assemble);
-  const summaryJob = map(publicationJobs.summary);
   for (const productJob of ['source-gate', 'build']) {
     if (productJob in publicationJobs) add(report.mismatches, {
       path: `${publicationPath}:jobs.${productJob}`,
@@ -716,13 +712,7 @@ const validateAssetReleaseJobGraph = (
       settingLocation: publicationPath,
     });
   }
-  if (!strings(summaryJob.needs).includes('quality')
-    || !strings(summaryJob.needs).includes('supplemental-asset')
-    || summaryJob.if !== 'always()') add(report.mismatches, {
-    path: `${publicationPath}:jobs.summary`,
-    message: 'asset release summary must always collect quality and supplemental asset results',
-    settingLocation: publicationPath,
-  });
+  validateSummaryJob(publicationPath, map(publicationJobs.summary), 'asset release', report);
 };
 
 const validateReleasePublicationFlow = (

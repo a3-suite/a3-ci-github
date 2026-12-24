@@ -1,5 +1,6 @@
 #!/usr/bin/env -S node --import tsx
 import { completeFailure, DiagnosticError, FailureContext, safeErrorReason } from '../diagnostics/failure.mjs';
+import { FULL_SHA, RELEASE_TAG, REUSABLE_WORKFLOW_BINDINGS } from '../preset/preset-model.ts';
 import { buildReleaseSkills } from '../release-publication/skill-package';
 
 import { createHash } from 'node:crypto';
@@ -12,8 +13,6 @@ import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const yaml = require('../preset/node_modules/yaml') as { parse(source: string): unknown };
-const FULL_SHA = /^[0-9a-f]{40}$/;
-const RELEASE_TAG = /^v\d+\.\d+\.\d+$/;
 const MANIFEST_NAME = 'a3-ci-github-distribution-manifest.json';
 const FETCH_CLI_NAME = 'fetch-a3-ci-github.mjs';
 const CHECKSUM_NAME = 'SHA256SUMS';
@@ -197,8 +196,7 @@ export const prepareDistributionRelease = (options: {
     }]));
   const workflowReferences: Record<string, string> = {};
   const reusableWorkflows: Record<string, unknown> = {};
-  for (const bindingName of ['qualityReusableWorkflow', 'qualityPlatformsReusableWorkflow',
-    'packagePreparationReusableWorkflow', 'releasePublicationReusableWorkflow', 'assetReleasePublicationReusableWorkflow', 'packagePublicationReusableWorkflow']) {
+  for (const bindingName of REUSABLE_WORKFLOW_BINDINGS) {
     const binding = map(presetRegistry[bindingName]);
     workflowReferences[String(binding.referencePlaceholder).slice(1, -1)] = options.sourceRevision;
     reusableWorkflows[String(binding.source)] = {

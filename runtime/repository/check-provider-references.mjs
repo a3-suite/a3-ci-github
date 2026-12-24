@@ -4,7 +4,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseDocument } from 'yaml';
-import { assertImplementationReachable, executionClosurePathspecs, inExecutionClosure, verifyImplementationBinding } from './verify-implementation-binding.mjs';
+import { assertImplementationReachable, executionClosurePathspecs, FULL_SHA, inExecutionClosure, RELEASE_TAG, verifyImplementationBinding } from './verify-implementation-binding.mjs';
 
 export const registryPath = 'skills/ci-github/assets/registry/ci-github-preset-assets.yml';
 export const parseYaml = (text, relative) => {
@@ -71,7 +71,7 @@ export function repositorySnapshot(root, staged = false) {
   const value = registry.toJS();
   const entries = value.providerActions.entries;
   const approved = new Map(entries.map((entry) => [entry.action, entry.commitSha]));
-  if (approved.size !== entries.length || entries.some((entry) => !/^[0-9a-f]{40}$/.test(entry.commitSha))) throw new DiagnosticError('provider-pin-registry-invalid: Invalid provider pin registry', { diagnostics: { field: 'provider-pin-registry', expected: 'unique-full-sha-pins', observed: 'invalid' } });
+  if (approved.size !== entries.length || entries.some((entry) => !FULL_SHA.test(entry.commitSha))) throw new DiagnosticError('provider-pin-registry-invalid: Invalid provider pin registry', { diagnostics: { field: 'provider-pin-registry', expected: 'unique-full-sha-pins', observed: 'invalid' } });
   const canonicalTargets = paths.filter((relative) => /^workflows\/.+\.ya?ml$/.test(relative));
   const targets = [...providerTargets, ...canonicalTargets];
   return { read, registry: value, approved, targets, providerTargets, before, assertUnchanged: () => {
@@ -83,7 +83,7 @@ export function repositorySnapshot(root, staged = false) {
 export function checkRepository(root, staged = false, options = {}) {
   const snapshot = repositorySnapshot(root, staged);
   const binding = snapshot.registry.actionization.implementationSource;
-  if (!/^[0-9a-f]{40}$/.test(binding.exactRef) || binding.repository !== 'a3-suite/a3-ci-github') throw new DiagnosticError('implementation-binding-identity-invalid: Invalid first-party Action binding', { diagnostics: { field: 'implementation-binding', expected: 'a3-suite/a3-ci-github-full-sha', observed: 'invalid' } });
+  if (!FULL_SHA.test(binding.exactRef) || binding.repository !== 'a3-suite/a3-ci-github') throw new DiagnosticError('implementation-binding-identity-invalid: Invalid first-party Action binding', { diagnostics: { field: 'implementation-binding', expected: 'a3-suite/a3-ci-github-full-sha', observed: 'invalid' } });
   const diagnostics = snapshot.providerTargets.flatMap((relative) => checkProviderReferences(snapshot.read(relative), relative, snapshot.approved, binding));
   const connection = checkActionReferences(root, snapshot, options);
   diagnostics.push(...connection.diagnostics);
@@ -199,7 +199,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       const arg = args[index];
       if (flags.has(arg) || !['--staged', '--contracts', '--preparation', '--candidate', '--release-tag'].includes(arg)) throw new DiagnosticError('provider-reference-arguments-invalid', { diagnostics: { field: 'arguments', expected: 'Usage: node runtime/repository/check-provider-references.mjs [--staged] [--contracts] [--preparation|--candidate] or --contracts --release-tag <vX.Y.Z>', observed: 'invalid-arguments' } });
       flags.add(arg);
-      if (arg === '--release-tag') { options.releaseTag = args[++index]; if (!/^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/.test(options.releaseTag ?? '')) throw new DiagnosticError('provider-reference-release-tag-invalid', { diagnostics: { field: 'release-tag', expected: 'vX.Y.Z', observed: 'invalid' } }); }
+      if (arg === '--release-tag') { options.releaseTag = args[++index]; if (!RELEASE_TAG.test(options.releaseTag ?? '')) throw new DiagnosticError('provider-reference-release-tag-invalid', { diagnostics: { field: 'release-tag', expected: 'vX.Y.Z', observed: 'invalid' } }); }
     }
     options.candidate = flags.has('--candidate');
     options.preparation = flags.has('--preparation');

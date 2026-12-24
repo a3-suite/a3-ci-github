@@ -1,10 +1,11 @@
 import { DiagnosticError } from '../../../runtime/diagnostics/failure.mjs';
 import { execFile } from 'node:child_process';
-import { chmod, mkdtemp, rm, unlink, writeFile } from 'node:fs/promises';
+import { chmod, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
   downloadVerifiedAsset,
   exportDirectoryToPath,
+  installInTemporaryDirectory,
   type ProvisionRequest,
 } from '../../../runtime/provisioner/provision-core.js';
 
@@ -30,27 +31,16 @@ function extractMember(archivePath: string, destination: string, member: string)
   });
 }
 
-async function installGh(archive: Buffer, asset: string, tempRoot: string): Promise<string> {
-  let directory: string;
-  try {
-    directory = await mkdtemp(path.join(tempRoot, 'ci-gh-'));
-  } catch (error) {
-    throw new DiagnosticError(`${FAILURE_PREFIX}: install failed`, { cause: error, diagnostics: { stage: 'install-directory', field: 'RUNNER_TEMP', expected: 'writable-directory', observed: 'create-failed' } });
-  }
-  const archivePath = path.join(directory, 'gh-release.tar.gz');
-  const installed = path.join(directory, 'gh');
-  try {
+const installGh = (archive: Buffer, asset: string, tempRoot: string): Promise<string> =>
+  installInTemporaryDirectory(tempRoot, 'ci-gh-', FAILURE_PREFIX, async (directory) => {
+    const archivePath = path.join(directory, 'gh-release.tar.gz');
+    const installed = path.join(directory, 'gh');
     await writeFile(archivePath, archive, { mode: 0o600 });
     await extractMember(archivePath, directory, `${asset.replace(/\.tar\.gz$/, '')}/bin/gh`);
     await chmod(installed, 0o755);
     await unlink(archivePath);
-  } catch (error) {
-    let rollback = 'removed';
-    try { await rm(directory, { recursive: true, force: true }); } catch { rollback = 'cleanup-failed'; }
-    throw new DiagnosticError(`${FAILURE_PREFIX}: install failed`, { cause: error, diagnostics: { stage: 'asset-install', field: 'installed-tool', expected: 'usable-file', observed: 'install-failed', rollback } });
-  }
-  return installed;
-}
+    return installed;
+  });
 
 export async function provisionGh(request: ProvisionRequest): Promise<string> {
   const { version, runnerOs, runnerArch, tempRoot, fetchAsset } = request;

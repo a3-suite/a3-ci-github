@@ -2,7 +2,7 @@ import { DiagnosticError } from '../diagnostics/failure.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { map, normalizeAsset } from './preset-model.ts';
+import { jobSteps, map, normalizeAsset } from './preset-model.ts';
 import { parseYaml } from './preset-registry.ts';
 import type { ValueMap } from './preset-model.ts';
 
@@ -21,19 +21,20 @@ const RELATIVE_IMPORT = /\b(?:from|import|require)\s*(?:\(\s*)?['"](\.{1,2}\/[^'
 
 const PYTHON_IMPORT = /(?:^|\n)\s*(?:from\s+([A-Za-z_][A-Za-z0-9_.]*)\s+import|import\s+([A-Za-z_][A-Za-z0-9_.]*))/g;
 
+// Lexical containment only; callers that accept existing files also compare real paths.
+const containsPath = (root: string, target: string): boolean => {
+  const relative = path.relative(root, target);
+  return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+};
+
 const inside = (root: string, relativePath: string): string => {
   const absolute = path.resolve(root, relativePath);
-  const relative = path.relative(path.resolve(root), absolute);
-  if (relative.startsWith('..') || path.isAbsolute(relative)) throw new DiagnosticError('path escapes repository root', { diagnosticCode: 'path-escapes-repository-root' });
+  if (!containsPath(path.resolve(root), absolute)) throw new DiagnosticError('path escapes repository root', { diagnosticCode: 'path-escapes-repository-root' });
   return absolute;
 };
 
-const realPathIsInside = (root: string, absolutePath: string): boolean => {
-  const realRoot = fs.realpathSync(root);
-  const realPath = fs.realpathSync(absolutePath);
-  const relative = path.relative(realRoot, realPath);
-  return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
-};
+const realPathIsInside = (root: string, absolutePath: string): boolean =>
+  containsPath(fs.realpathSync(root), fs.realpathSync(absolutePath));
 
 // A standard installer assembly names its manifests repository-relative; those manifests are referenced assets too.
 // Only a bounded regular file whose real path stays in the project is read; anything else is left to the existence checks.
@@ -194,7 +195,7 @@ const findWorkflowAssetReferences = (
       declarations.add(value);
       for (const manifest of assemblyManifests(root, value)) declarations.add(manifest);
     }
-    for (const step of Array.isArray(job.steps) ? job.steps.map(map) : []) {
+    for (const step of jobSteps(job)) {
       if (!staticallyDisabledStep(step, workflowEnv) && typeof step.run === 'string') {
         runs.push(step.run);
       }
@@ -240,4 +241,4 @@ const inventoryUnder = (root: string, directory: string): string[] => {
   return result.sort();
 };
 
-export { inside, realPathIsInside, sha256, findWorkflowAssetReferences, filesUnder, inventoryUnder };
+export { containsPath, inside, realPathIsInside, sha256, findWorkflowAssetReferences, filesUnder, inventoryUnder };

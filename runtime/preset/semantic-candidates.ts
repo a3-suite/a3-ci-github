@@ -22,6 +22,7 @@ const collectSemanticCandidates = (
   definitions: Preset[],
   selected: Preset[],
   parsed: Map<string, ValueMap>,
+  followed: readonly ValueMap[],
   registry: RegistryData,
   report: Report,
 ): void => {
@@ -39,11 +40,16 @@ const collectSemanticCandidates = (
   }
 
   const reachable = new Set<string>();
-  for (const [workflowPath, workflow] of parsed) {
-    const preset = selected.find((candidate) =>
-      [...candidate.workflowAssets, ...(candidate.optionalWorkflowAssets ?? [])]
-        .some((asset) => asset.destination === workflowPath)
-      || workflowPath === `.github/workflows/${candidate.id}.yml`);
+  const presetOf = (workflowPath: string): Preset | undefined => selected.find((candidate) =>
+    [...candidate.workflowAssets, ...(candidate.optionalWorkflowAssets ?? [])]
+      .some((asset) => asset.destination === workflowPath)
+    || workflowPath === `.github/workflows/${candidate.id}.yml`);
+  // Followed project workflows belong to no preset, even at a callee path.
+  const inspected: Array<[Preset | undefined, ValueMap]> = [
+    ...[...parsed].map(([workflowPath, workflow]): [Preset | undefined, ValueMap] => [presetOf(workflowPath), workflow]),
+    ...followed.map((workflow): [undefined, ValueMap] => [undefined, workflow]),
+  ];
+  for (const [preset, workflow] of inspected) {
     const excludedReferences = preset
       ? inactiveConditionalEntrypoints(root, registry, preset)
       : new Set<string>();

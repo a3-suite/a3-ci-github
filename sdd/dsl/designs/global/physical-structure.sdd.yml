@@ -4,175 +4,150 @@ elements:
   - element_id: repository-version
     element_kind: file
     path: VERSION
-    primary_area_kind: specification
     area_kinds: [specification]
     source_control: managed
     placement_purpose: repositoryのSemVer source versionを所有し、開発表記とrelease fixing後にexact tagと照合するrelease表記を区別する
   - element_id: actions-root
     element_kind: directory
     path: actions
-    primary_area_kind: action
     area_kinds: [action]
     source_control: managed
     placement_purpose: 独立した GitHub Action の公開契約・実装・配布物・局所テストを所有する
   - element_id: workflows-root
     element_kind: directory
     path: workflows
-    primary_area_kind: implementation
     area_kinds: [implementation]
     source_control: managed
     placement_purpose: 適用先へ配布する用途別 canonical workflow source を所有する
   - element_id: runtime-root
     element_kind: directory
     path: runtime
-    primary_area_kind: implementation
     area_kinds: [implementation, verification]
     source_control: managed
     placement_purpose: workflow の配置・preflight、Action から再利用する定型処理、このリポジトリ自身の delivery workflow から呼び出す検証可能な処理を所有する
   - element_id: failure-diagnostics-runtime
     element_kind: directory
     path: runtime/diagnostics
-    primary_area_kind: implementation
     area_kinds: [implementation, verification]
     source_control: managed
     placement_purpose: Actionとruntimeの公開失敗境界で安全な理由・段階・照合・確定状態をlogへ保持し、元の失敗結果を維持する共通処理と検証を所有する
   - element_id: installer-runtime
     element_kind: directory
     path: runtime/installer
-    primary_area_kind: implementation
     area_kinds: [implementation, verification]
     source_control: managed
     placement_purpose: src配下で共通installer組立・exact候補検証・証跡生成のsourceを保守し、testsでprovider回帰を検証、ActionとCLIのbundleを生成する。CLIはsrcのpayloadを直接使い、payloadのコピーはAction bundleにだけ同梱する。製品宣言以外の共通実装を利用側に要求しない
   - element_id: quality-reusable-workflow
     element_kind: file
     path: .github/workflows/ci-quality.yml
-    primary_area_kind: implementation
     area_kinds: [implementation]
     source_control: managed
     placement_purpose: consumer の主品質 caller が固定参照する共通品質 workflow source を所有する
   - element_id: preset-model
     element_kind: file
     path: runtime/preset/preset-model.ts
-    primary_area_kind: implementation
     area_kinds: [implementation]
     source_control: managed
     placement_purpose: presetの型と副作用のない値操作を所有し、registry・適用先の読み込みに依存しない
   - element_id: preset-registry
     element_kind: file
     path: runtime/preset/preset-registry.ts
-    primary_area_kind: implementation
     area_kinds: [implementation]
     source_control: managed
     placement_purpose: providerの固定registryとYAMLの読み込み・解釈を所有し、適用先資材の調査に依存しない
   - element_id: provider-action-pins
     element_kind: file
     path: runtime/preset/provider-action-pins.mjs
-    primary_area_kind: implementation
     area_kinds: [implementation]
     source_control: managed
     placement_purpose: registryからのpin companion完全射影とcallerの外部Action参照検出を生成・検証で共有し、ファイルI/Oに依存しない
   - element_id: preset-project-assets
     element_kind: file
     path: runtime/preset/ci-preset-assets.ts
-    primary_area_kind: implementation
     area_kinds: [implementation]
     source_control: managed
     placement_purpose: 解釈済みregistryに基づく適用先workflow・管理資材の検出とsource解決を所有する
   - element_id: quality-platforms-reusable-workflow
     element_kind: file
     path: .github/workflows/ci-quality-platforms.yml
-    primary_area_kind: implementation
     area_kinds: [implementation]
     source_control: managed
     placement_purpose: consumer の platform 品質 caller が固定参照する共通 matrix 品質 workflow source を所有する
   - element_id: package-preparation-reusable-workflow
     element_kind: file
     path: .github/workflows/ci-package-preparation.yml
-    primary_area_kind: implementation
     area_kinds: [implementation]
     source_control: managed
     placement_purpose: consumer が固定参照する package 準備 workflow を所有し、owner build adapter は consumer に保持する
   - element_id: release-publication-reusable-workflow
     element_kind: file
     path: .github/workflows/ci-release-publication.yml
-    primary_area_kind: implementation
     area_kinds: [implementation]
     source_control: managed
     placement_purpose: consumer caller が固定参照する Release 公開 workflow を所有し、owner 設定と固有 adapter は consumer に保持する
   - element_id: asset-release-publication-reusable-workflow
     element_kind: file
     path: .github/workflows/ci-asset-release-publication.yml
-    primary_area_kind: implementation
     area_kinds: [implementation]
     source_control: managed
     placement_purpose: consumer caller が固定参照する、platform build を伴わない成果物 Release 公開 workflow を所有し、owner 設定と固有 adapter は consumer に保持する
   - element_id: package-publication-reusable-workflow
     element_kind: file
     path: .github/workflows/ci-package-publication.yml
-    primary_area_kind: implementation
     area_kinds: [implementation]
     source_control: managed
     placement_purpose: consumer caller が固定参照する Package 公開 workflow を所有し、owner registry credential と固有 publisher は consumer に保持する
   - element_id: distribution-runtime-root
     element_kind: directory
     path: runtime/distribution
-    primary_area_kind: implementation
     area_kinds: [implementation, verification]
     source_control: managed
     placement_purpose: selective distribution manifest生成、固定revision取得、workflow差分計画、承認済み適用およびtransaction復旧を所有する
   - element_id: lint-rules-root
     element_kind: directory
     path: lint-rules
-    primary_area_kind: verification
     area_kinds: [verification]
     source_control: managed
     placement_purpose: a3-lint配下に導入先向け共通ルールとshared配下の構造参照helper、repository配下に非配布の構築規約を所有し、実runtime回帰はtestsから検証する
   - element_id: skills-root
     element_kind: directory
     path: skills
-    primary_area_kind: documentation
     area_kinds: [documentation]
     source_control: managed
     placement_purpose: AIエージェント向けの起動条件と公開操作導線を所有する
   - element_id: local-agent-skills-root
     element_kind: directory
     path: .agents/skills
-    primary_area_kind: documentation
     area_kinds: [documentation]
     source_control: managed
     placement_purpose: repository保守者向けのproject-local Agent Skillと公開スキル配備の操作導線を所有する
   - element_id: sdd-root
     element_kind: directory
     path: sdd
-    primary_area_kind: specification
     area_kinds: [specification]
     source_control: managed
     placement_purpose: 要求・仕様・設計を接続する SDD 正本を所有する
   - element_id: tests-root
     element_kind: directory
     path: tests
-    primary_area_kind: verification
     area_kinds: [verification]
     source_control: managed
     placement_purpose: リポジトリ横断の統合テスト、公開 CLI E2E、契約対象別実行定義、配布検証資産を所有する
   - element_id: docs-root
     element_kind: directory
     path: docs
-    primary_area_kind: documentation
     area_kinds: [documentation]
     source_control: managed
     placement_purpose: リポジトリ横断の利用・保守・運用文書を所有する
   - element_id: github-root
     element_kind: directory
     path: .github
-    primary_area_kind: delivery
     area_kinds: [delivery]
     source_control: managed
     placement_purpose: このリポジトリ自身の検証・公開 workflow と関連する GitHub 設定を所有する
   - element_id: distribution-asset-registry
     element_kind: file
     path: skills/ci-github/assets/registry/ci-distribution-assets.yml
-    primary_area_kind: implementation
     area_kinds:
       - implementation
     source_control: managed
@@ -180,7 +155,6 @@ elements:
   - element_id: canonical-preset-registry
     element_kind: file
     path: skills/ci-github/assets/registry/ci-github-preset-assets.yml
-    primary_area_kind: implementation
     area_kinds:
       - implementation
     source_control: managed

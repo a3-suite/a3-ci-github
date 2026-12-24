@@ -5,7 +5,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { writeCiAssetLock } from './ci-asset-lock-plan.ts';
-import { FULL_SHA, RELEASE_TAG } from './ci-asset-lock.ts';
+import { FULL_SHA, RELEASE_TAG } from './preset-model.ts';
 import { parseFlagArguments } from './cli-args.ts';
 
 const parseArgs = (argv: string[]): {
