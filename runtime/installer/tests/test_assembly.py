@@ -101,9 +101,11 @@ class StandardAssemblyTest(unittest.TestCase):
     # test_level: integration
     # integration_id: provider-assembly-cleanup
     def test_main_reports_cleanup_failure_without_replacing_primary_reason(self) -> None:
+        temporary_root = ROOT / "tests/tmp"
+        temporary_root.mkdir(parents=True, exist_ok=True)
         for primary, reason in [(ValueError("installer-artifact-checksum-invalid"), "installer-artifact-checksum-invalid"),
                                 (None, "installer-cleanup-failed")]:
-            with self.subTest(primary=primary), tempfile.TemporaryDirectory(dir=ROOT / "tests/tmp") as directory:
+            with self.subTest(primary=primary), tempfile.TemporaryDirectory(dir=temporary_root) as directory:
                 request = {"operation": "build-platform", "outputDirectory": str(Path(directory) / "output")}
                 with patch.object(assembly, "config_for", return_value={}), patch.object(assembly, "platform_record", side_effect=primary), patch.object(Path, "rmdir", side_effect=OSError("synthetic-secret")), patch.object(sys, "stdin", io.StringIO(json.dumps(request))), patch.object(sys, "stderr", io.StringIO()) as output:
                     self.assertEqual(assembly.main(), 1)
