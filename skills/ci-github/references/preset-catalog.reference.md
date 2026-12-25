@@ -1,11 +1,5 @@
 # GitHub Actions CI preset catalog
 
-## 理解できること
-
-- `ci-github` のプリセットを GitHub Actions asset へ対応付ける方法
-- provider 固有の入力と実装境界
-- 導入・検証ガイドへの進み方
-
 ## 正本と境界
 
 プリセットの意味、入出力、停止条件は `references/ci-preset-contracts.reference.yml`、GitHub Actions の workflow、コピー先、必要 asset、Action mapping は `assets/registry/ci-github-preset-assets.yml` を正本とする。

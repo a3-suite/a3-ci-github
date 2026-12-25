@@ -22,7 +22,7 @@ write adapter は required extension のままです。早期観測は write 直
 
 一覧は100件/page、最大100 page。終端 page を確認できない場合や ID 重複は unknown として停止。作成直後のRelease inventoryと、転送後の正常な部分asset一覧は最大3回・1秒間隔で再観測します。別 ID、複数 Release、余分なassetや値の不一致は即停止します。Release ID は tag lookup から推測しません。created_at は判断に使いません。
 
-asset は API の immutable asset ID から取得し、実バイトの SHA-256 と size を照合します。API token を送信する先は api.github.com のみ。asset redirect は HTTPS の release-assets.githubusercontent.com だけを許可し、credential を転送しません。
+asset は API の immutable asset ID から取得し、実バイトの SHA-256 と size を照合します。API token を送信する先は api.github.com のみ。asset redirect は HTTPS の release-assets.githubusercontent.com だけを許可し、credential を転送しません。取得の制限時間は asset size に応じて延びます。値は[共有 runtime](../../runtime/release-publication/observation.ts)の `transferTimeoutMs` を正本とします。
 
 JSON schema は未知 field を拒否します。観測不能・権限不明・欠落・不一致では成功出力を出しません。API failure は操作、method、秘匿済み endpoint、HTTP status、request ID、秘匿済み reason を診断し、token・response bulk・signed URL は出力しません。
 

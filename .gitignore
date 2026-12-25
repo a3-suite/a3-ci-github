@@ -14,6 +14,7 @@ __pycache__/
 .a3-lint/
 .a3-sdd/
 .a3-skills/
+.a3-suite/
 
 # ローカル環境設定（共有可能な例だけは追跡可能）
 .env
@@ -25,6 +26,7 @@ __pycache__/
 **/tests/tmp/
 **/coverage/
 **/.nyc_output/
+/.vitest/
 
 # エージェントが出力するログ・レポートの証跡
 /logs/

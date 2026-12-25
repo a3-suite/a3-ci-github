@@ -3,13 +3,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isScalar, visit } from 'yaml';
 import { checkActionReferences, parseYaml, registryPath, repositorySnapshot } from './check-provider-references.mjs';
+import { FULL_SHA, RELEASE_TAG } from './verify-implementation-binding.mjs';
 import { verifyActionReferenceContracts } from './verify-action-reference-contracts.mjs';
 import { completeFailure, DiagnosticError, FailureContext } from '../diagnostics/failure.mjs';
 
 export function planActionReferenceUpdate(root, tag, sha, diagnostic = new FailureContext('repository-managed-source-integrity', 'action-reference-update')) {
   diagnostic.at('input-validation', { input: 'release-tag-and-implementation-sha' });
-  if (!/^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/.test(tag)) throw new DiagnosticError('Expected an exact vX.Y.Z release tag', { diagnosticCode: 'action-reference-tag-invalid', diagnostics: { field: 'release-tag', expected: 'vX.Y.Z', observed: 'invalid-format' } });
-  if (!/^[0-9a-f]{40}$/.test(sha ?? '')) throw new DiagnosticError('Expected a full implementation commit SHA', { diagnosticCode: 'action-reference-sha-invalid', diagnostics: { field: 'implementation-sha', expected: 'full-commit-sha', observed: 'invalid-format' } });
+  if (!RELEASE_TAG.test(tag)) throw new DiagnosticError('Expected an exact vX.Y.Z release tag', { diagnosticCode: 'action-reference-tag-invalid', diagnostics: { field: 'release-tag', expected: 'vX.Y.Z', observed: 'invalid-format' } });
+  if (!FULL_SHA.test(sha ?? '')) throw new DiagnosticError('Expected a full implementation commit SHA', { diagnosticCode: 'action-reference-sha-invalid', diagnostics: { field: 'implementation-sha', expected: 'full-commit-sha', observed: 'invalid-format' } });
   diagnostic.confirmed();
   diagnostic.at('repository-snapshot', { input: registryPath, releaseTag: tag, implementationSha: sha });
   const snapshot = repositorySnapshot(root);

@@ -1,11 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { FULL_SHA, minuteTimestamp, RELEASE_TAG } from './ci-asset-lock.ts';
+import { minuteTimestamp } from './ci-asset-lock.ts';
 import { SKILL_ROOT, parseYaml } from './preset-registry.ts';
 import { add } from './validation-report.ts';
-import { canonicalSourcePath, inactiveConditionalEntrypoints, resolveQualityWorkflow, resolvePublicationWorkflow } from './ci-preset-assets.ts';
-import { isMap, map, strings, publicationBinding } from './preset-model.ts';
-import type { Finding, ManagedAsset, Preset, RegistryData, TriggerExtensionRule, ValueMap, WorkflowAsset } from './preset-model.ts';
+import { calleeEnvInputs, canonicalSourcePath, inactiveConditionalEntrypoints, readProviderWorkflow, resolvePublicationCallee, resolveQualityWorkflow } from './ci-preset-assets.ts';
+import { callerExecution, expectedActionRef, FULL_SHA, isMap, jobSteps, map, publicationBinding, RELEASE_TAG, splitActionReference, strings } from './preset-model.ts';
+import type { Finding, ManagedAsset, Preset, RegistryData, ReusableBinding, TriggerExtensionRule, ValueMap, WorkflowAsset } from './preset-model.ts';
 import type { InspectionContext, Report } from './validation-report.ts';
 import { findWorkflowAssetReferences, inside, realPathIsInside, sha256 } from './workflow-assets.ts';
 import { projectProviderActionPins, providerActionPinRepositories } from './provider-action-pins.mjs';
@@ -17,6 +17,7 @@ const MINUTE_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z$/;
 
 const PLACEHOLDER = /<[A-Za-z][A-Za-z0-9._-]*>/;
 const JQ_VERSION = /^\d+\.\d+(?:\.\d+)?$/;
+const GH_VERSION = /^\d+\.\d+\.\d+$/;
 // Inputs every profile shares stay in the caller; the matrix carries only per-profile inputs.
 const SHARED_QUALITY_INPUTS = new Set(['runner', 'docs-only-patterns']);
 const QUALITY_PRESETS = new Set(['quality-gate', 'quality-gate-profiles']);
@@ -227,8 +228,8 @@ const validatePublicationControl = (
       message: 'publication control cannot execute in a job container or service',
       settingLocation: asset.destination,
     });
-    const steps = Array.isArray(job.steps) ? job.steps.map(map) : [];
-    const canonicalSteps = Array.isArray(canonicalJob.steps) ? canonicalJob.steps.map(map) : [];
+    const steps = jobSteps(job);
+    const canonicalSteps = jobSteps(canonicalJob);
     const differences: Finding[] = [];
     if (jobName === entryJob) {
       compareCanonicalValue(canonicalSteps[0], steps[0], `${jobPath}.steps.0`, differences, new Set());
@@ -443,17 +444,9 @@ const uses = (workflow: unknown): string[] => {
 };
 
 const actionUses = (workflow: unknown): string[] => {
-  const result: string[] = [];
-  const jobs = map(isMap(workflow) ? workflow.jobs : undefined);
-  for (const job of Object.values(jobs)) {
-    const steps = map(job).steps;
-    if (!Array.isArray(steps)) continue;
-    for (const step of steps) {
-      const reference = map(step).uses;
-      if (typeof reference === 'string') result.push(reference);
-    }
-  }
-  return result;
+  return Object.values(map(map(workflow).jobs))
+    .flatMap((job) => jobSteps(map(job)).map((step) => step.uses))
+    .filter((reference): reference is string => typeof reference === 'string');
 };
 
 const localWorkflows = (workflow: unknown): string[] =>
@@ -472,14 +465,14 @@ const validateNoProjectRuntime = (root: string, report: Report): void => {
 
 const validateProviderActionPinCompanion = (
   root: string,
-  parsed: Map<string, ValueMap>,
+  workflows: readonly ValueMap[],
   registry: RegistryData,
   report: Report,
 ): void => {
   const companionPath = registry.providerActionPinCompanionPath;
   if (!companionPath || registry.providerActionPinCompanionComparison !== 'required') return;
   const used = new Set<string>();
-  for (const workflow of parsed.values()) {
+  for (const workflow of workflows) {
     for (const repository of providerActionPinRepositories(workflow)) {
       if (repository === registry.actionRepository) continue;
       if (registry.approvedProviderActionPins.has(repository)) used.add(repository);
@@ -548,9 +541,7 @@ const validateCommon = (
     }
   });
   for (const value of uses(workflow).filter((item) => !item.startsWith('./'))) {
-    const separator = value.lastIndexOf('@');
-    const action = separator < 0 ? value : value.slice(0, separator);
-    const ref = separator < 0 ? '' : value.slice(separator + 1);
+    const { action, ref } = splitActionReference(value);
     if (!FULL_SHA.test(ref)) add(report.mismatches, {
       path: `${displayPath}:uses.${action}`,
       message: 'external Action must use a full commit SHA',
@@ -560,9 +551,7 @@ const validateCommon = (
   // provider Action の承認 pin 規則は step の Action 参照だけに適用する。
   // job の reusable workflow 参照は Action runtime を持たないため対象外とする。
   for (const value of actionUses(workflow)) {
-    const separator = value.lastIndexOf('@');
-    const action = separator < 0 ? value : value.slice(0, separator);
-    const ref = separator < 0 ? '' : value.slice(separator + 1);
+    const { action, ref } = splitActionReference(value);
     if (!FULL_SHA.test(ref)) continue;
     const segments = action.split('/');
     const repository = segments.slice(0, 2).join('/');
@@ -580,8 +569,7 @@ const validateCommon = (
     });
   }
   for (const job of Object.values(map(workflow.jobs))) {
-    for (const step of Array.isArray(map(job).steps) ? map(job).steps as unknown[] : []) {
-      const value = map(step);
+    for (const value of jobSteps(map(job))) {
       if (typeof value.uses !== 'string' || !value.uses.startsWith(`${registry.actionRepository}/actions/ci-quality-toolchain@`)) continue;
       const expected: Record<string, string> = {
         'language-profile': '${{ env.CI_LANGUAGE_PROFILE }}',
@@ -705,6 +693,19 @@ const effectivePermissions = (workflow: ValueMap, job: ValueMap): ValueMap =>
 const isStaticRunner = (runner: unknown): boolean =>
   typeof runner === 'string' && runner !== '' && !runner.endsWith('-latest') && !runner.includes('${{');
 
+const validateReusableReference = (
+  asset: WorkflowAsset, jobId: string, call: ValueMap, binding: ReusableBinding, label: string, registry: RegistryData, report: Report,
+): void => {
+  const location = { path: `${asset.destination}:jobs.${jobId}.uses`, settingLocation: asset.destination };
+  const expectedRef = binding.status === 'available' ? binding.exactRef : binding.referencePlaceholder;
+  if (call.uses !== `${registry.actionRepository}/${binding.source}@${expectedRef}`) add(report.mismatches, {
+    ...location, message: `${label} reusable workflow ref does not match the registry`,
+  });
+  if (binding.status !== 'available') add(report.missingSettings, {
+    ...location, message: `${label} reusable workflow is pending-release; deployment is forbidden`,
+  });
+};
+
 const inspectPackagePreparation = (
   context: InspectionContext, asset: WorkflowAsset, workflow: ValueMap, observedActions: Set<string>,
 ): void => {
@@ -716,19 +717,9 @@ const inspectPackagePreparation = (
     return;
   }
   const call = map(map(workflow.jobs).prepare);
-  const expectedRef = binding.status === 'available' ? binding.exactRef : binding.referencePlaceholder;
-  if (call.uses !== `${registry.actionRepository}/${binding.source}@${expectedRef}`) add(report.mismatches, {
-    path: `${asset.destination}:jobs.prepare.uses`, message: 'package preparation reusable workflow ref does not match the registry',
-  });
-  if (binding.status !== 'available') add(report.missingSettings, {
-    path: `${asset.destination}:jobs.prepare.uses`, message: 'package preparation reusable workflow is pending-release; deployment is forbidden',
-  });
-  const source = path.resolve(SKILL_ROOT, binding.source);
-  if (!source.startsWith(`${SKILL_ROOT}${path.sep}`) || !fs.existsSync(source) || !realPathIsInside(SKILL_ROOT, source)) {
-    add(report.mismatches, { path: binding.source, message: 'fixed package preparation workflow source is missing or outside the provider root' });
-    return;
-  }
-  const callee = map(parseYaml(fs.readFileSync(source, 'utf8'), binding.source, report));
+  validateReusableReference(asset, 'prepare', call, binding, 'package preparation', registry, report);
+  const callee = readProviderWorkflow(binding.source, 'fixed package preparation workflow source is missing or outside the provider root', report);
+  if (!callee) return;
   const definitions = map(map(on(callee).workflow_call).inputs);
   for (const [name, value] of Object.entries(map(call.with))) {
     if (!(name in definitions) || typeof value !== map(definitions[name]).type) add(report.mismatches, {
@@ -746,15 +737,14 @@ const inspectPackagePreparation = (
   validateCommon(root, `${asset.destination}:prepare`, JSON.stringify(callee), callee, report, registry);
   for (const value of actionUses(callee)) {
     if (!value.startsWith(`${registry.actionRepository}/`)) continue;
-    const separator = value.lastIndexOf('@');
-    const target = actionByPath.get(value.slice(0, separator));
+    const { action, ref } = splitActionReference(value);
+    const target = actionByPath.get(action);
     if (!target || !target.workflows.includes('package-preparation')) add(report.mismatches, {
       path: binding.source, message: 'package preparation Action is not registered or mapped',
     });
     else {
       observedActions.add(target.id);
-      const ref = target.status === 'pending-release' ? registry.pendingActionRef : registry.actionExactRef;
-      if (value.slice(separator + 1) !== ref) add(report.mismatches, {
+      if (ref !== expectedActionRef(target, registry)) add(report.mismatches, {
         path: binding.source, message: 'package preparation Action ref does not match the registry',
       });
     }
@@ -838,18 +828,15 @@ const inspectWorkflowAsset = (
   validateTrigger(preset.id, asset.id, workflow, asset.destination, report);
   inspectPackagePreparation(context, asset, workflow, observedActions);
   const publication = publicationBinding(asset.id, registry);
-  const execution = resolvePublicationWorkflow(resolveQualityWorkflow(workflow, registry, report), registry, report);
-  const executionId = publication ? asset.id.replace(/-caller$/, '') : asset.id;
+  const qualityExecution = resolveQualityWorkflow(workflow, registry, report);
+  const callee = resolvePublicationCallee(qualityExecution, registry, report);
+  const execution = callee?.execution ?? qualityExecution;
+  const executionId = publication ? callerExecution(asset.id).id : asset.id;
+  const executionPath = publication && callee ? callerExecution(asset.id).path : asset.destination;
   if (publication) {
     const call = map(map(workflow.jobs).publish);
-    const expectedRef = publication.status === 'available' ? publication.exactRef : publication.referencePlaceholder;
-    if (call.uses !== `${registry.actionRepository}/${publication.source}@${expectedRef}`) add(report.mismatches, {
-      path: `${asset.destination}:jobs.publish.uses`, message: 'publication reusable workflow ref does not match the registry', settingLocation: asset.destination,
-    });
-    if (publication.status !== 'available') add(report.missingSettings, {
-      path: `${asset.destination}:jobs.publish.uses`, message: 'publication reusable workflow is pending-release; deployment is forbidden', settingLocation: asset.destination,
-    });
-    if (execution !== workflow) {
+    validateReusableReference(asset, 'publish', call, publication, 'publication', registry, report);
+    if (callee) {
       const definitions = map(map(map(execution.on).workflow_call).inputs);
       const runtimeInputs = new Set(executionId === 'release-publication' || executionId === 'asset-release-publication'
         ? ['request_run_id', 'publication_request_run_id']
@@ -867,11 +854,19 @@ const inspectWorkflowAsset = (
       if (!isStaticRunner(runner)) add(report.mismatches, {
         path: `${asset.destination}:jobs.publish.with.runner`, message: 'publication runner must be a static versioned label', settingLocation: asset.destination,
       });
-      const virtualAsset = { id: executionId, destination: `.github/workflows/${executionId}.yml`, source: publication.source };
-      parsed.set(virtualAsset.destination, execution);
-      const provider = map(parseYaml(fs.readFileSync(canonicalSourcePath(publication.source, SKILL_ROOT), 'utf8'), publication.source, report));
-      validatePublicationControl(virtualAsset, JSON.stringify(execution), execution, provider, report);
-      validateCommon(root, `${asset.destination}:reusable`, JSON.stringify(execution), execution, report, registry,
+      for (const [name, pattern] of [['gh-version', GH_VERSION], ['jq-version', JQ_VERSION]] as const) {
+        const version = map(call.with)[name];
+        if (typeof version !== 'string' || pattern.test(version)
+          || version === '' && map(definitions[name]).required !== true) continue;
+        add(report.mismatches, {
+          path: `${asset.destination}:jobs.publish.with.${name}`, message: 'publication tool version must be an exact version, or empty when optional', settingLocation: asset.destination,
+        });
+      }
+      const virtualAsset = { id: executionId, destination: executionPath, source: publication.source };
+      parsed.set(executionPath, execution);
+      context.publicationCallees.push({ callerPath: asset.destination, executionPath, envInputs: calleeEnvInputs(callee.provider) });
+      validatePublicationControl(virtualAsset, JSON.stringify(execution), execution, callee.provider, report);
+      validateCommon(root, executionPath, JSON.stringify(execution), execution, report, registry,
         inactiveConditionalEntrypoints(root, registry, preset));
     }
   }
@@ -881,13 +876,7 @@ const inspectWorkflowAsset = (
     const jobId = asset.id === 'quality-gate-platforms' ? 'platforms' : 'quality';
     const label = asset.id === 'quality-gate-platforms' ? 'platform' : 'quality';
     const call = map(map(workflow.jobs)[jobId]);
-    const expectedRef = binding.status === 'available' ? binding.exactRef : binding.referencePlaceholder;
-    if (call.uses !== `${registry.actionRepository}/${binding.source}@${expectedRef}`) add(report.mismatches, {
-      path: `${asset.destination}:jobs.${jobId}.uses`, message: `${label} reusable workflow ref does not match the registry`, settingLocation: asset.destination,
-    });
-    if (binding.status !== 'available') add(report.missingSettings, {
-      path: `${asset.destination}:jobs.${jobId}.uses`, message: `${label} reusable workflow is pending-release; deployment is forbidden`, settingLocation: asset.destination,
-    });
+    validateReusableReference(asset, jobId, call, binding, label, registry, report);
     const runner = map(call.with).runner;
     if (!isStaticRunner(runner)) add(report.mismatches, {
       path: `${asset.destination}:jobs.${jobId}.with.runner`, message: `${label} runner must be a static versioned label`, settingLocation: asset.destination,
@@ -913,32 +902,32 @@ const inspectWorkflowAsset = (
       if (asset.id === 'quality-gate-profiles') validateQualityProfiles(asset, call, definitions, report);
     }
   }
-  for (const value of new Set([...actionUses(workflow), ...actionUses(execution)].filter((item) =>
-    item.startsWith(`${registry.actionRepository}/`)))) {
-    const separator = value.lastIndexOf('@');
-    const actionName = separator < 0 ? value : value.slice(0, separator);
-    const ref = separator < 0 ? '' : value.slice(separator + 1);
-    const target = actionByPath.get(actionName);
-    if (!target) {
-      add(report.mismatches, {
-        path: `${asset.destination}:uses.${actionName}`,
-        message: 'a3 Action is not registered',
-        settingLocation: asset.destination,
+  const sources = [{ id: asset.id, location: asset.destination, source: workflow }];
+  if (execution !== workflow) sources.push({ id: executionId, location: executionPath, source: execution });
+  for (const { id, location, source } of sources) {
+    for (const value of new Set(actionUses(source).filter((item) => item.startsWith(`${registry.actionRepository}/`)))) {
+      const { action: actionName, ref } = splitActionReference(value);
+      const target = actionByPath.get(actionName);
+      if (!target) {
+        add(report.mismatches, {
+          path: `${location}:uses.${actionName}`,
+          message: 'a3 Action is not registered',
+          settingLocation: location,
+        });
+        continue;
+      }
+      observedActions.add(target.id);
+      if (ref !== expectedActionRef(target, registry)) add(report.mismatches, {
+        path: `${location}:uses.${actionName}`,
+        message: 'a3 Action ref does not match the registry',
+        settingLocation: location,
       });
-      continue;
+      if (!target.workflows.includes(id)) add(report.mismatches, {
+        path: `${location}:uses.${actionName}`,
+        message: 'a3 Action is not mapped to this workflow',
+        settingLocation: location,
+      });
     }
-    observedActions.add(target.id);
-    const expectedRef = target.status === 'pending-release' ? registry.pendingActionRef : registry.actionExactRef;
-    if (ref !== expectedRef) add(report.mismatches, {
-      path: `${asset.destination}:uses.${actionName}`,
-      message: 'a3 Action ref does not match the registry',
-      settingLocation: asset.destination,
-    });
-    if (!target.workflows.includes(actionUses(workflow).includes(value) ? asset.id : executionId)) add(report.mismatches, {
-      path: `${asset.destination}:uses.${actionName}`,
-      message: 'a3 Action is not mapped to this workflow',
-      settingLocation: asset.destination,
-    });
   }
   for (const [jobName, jobValue] of Object.entries(map(execution.jobs))) {
     const job = map(jobValue);
@@ -946,19 +935,17 @@ const inspectWorkflowAsset = (
       .filter(([, level]) => level === 'write')
       .map(([permission]) => permission);
     if (writePermissions.length === 0) continue;
-    const steps = Array.isArray(job.steps) ? job.steps.map(map) : [];
+    const steps = jobSteps(job);
     for (const [stepIndex, step] of steps.entries()) {
       if (typeof step.uses !== 'string'
         || !step.uses.startsWith(`${registry.actionRepository}/`)) continue;
-      const separator = step.uses.lastIndexOf('@');
-      const actionName = separator < 0 ? step.uses : step.uses.slice(0, separator);
-      const target = actionByPath.get(actionName);
+      const target = actionByPath.get(splitActionReference(step.uses).action);
       if (!target) continue;
       const privilegedJob = `${executionId}/${jobName}`;
       if (!target.privilegedJobs.includes(privilegedJob)) add(report.mismatches, {
-        path: `${asset.destination}:jobs.${jobName}.steps.${stepIndex}.uses`,
+        path: `${executionPath}:jobs.${jobName}.steps.${stepIndex}.uses`,
         message: `a3 Action is not allowlisted for write permissions: ${writePermissions.join(', ')}`,
-        settingLocation: asset.destination,
+        settingLocation: executionPath,
       });
     }
   }
@@ -971,29 +958,18 @@ const inspectWorkflowAsset = (
   }
 };
 
-const remapPublicationDiagnostics = (parsed: Map<string, ValueMap>, registry: RegistryData, report: Report): void => {
-  for (const kind of ['release', 'package']) {
-    const callerPath = `.github/workflows/${kind}-publication-caller.yml`;
-    const caller = parsed.get(callerPath);
-    const binding = publicationBinding(`${kind}-publication-caller`, registry);
-    if (!caller || !binding || !parsed.has(`.github/workflows/${kind}-publication.yml`)) continue;
-    const source = canonicalSourcePath(binding.source, SKILL_ROOT);
-    const provider = map(parseYaml(fs.readFileSync(source, 'utf8'), binding.source));
-    const envInputs = new Map(Object.entries(map(provider.env)).flatMap(([key, value]) => {
-      const match = typeof value === 'string' ? value.match(/^\$\{\{ inputs\.([a-z0-9-]+) \}\}$/) : undefined;
-      return match ? [[key, match[1]] as const] : [];
-    }));
-    const virtualPath = `.github/workflows/${kind}-publication.yml`;
+const remapPublicationDiagnostics = ({ publicationCallees, report }: Pick<InspectionContext, 'publicationCallees' | 'report'>): void => {
+  for (const { callerPath, executionPath, envInputs } of publicationCallees) {
     for (const finding of [...report.missingSettings, ...report.mismatches]) {
-      for (const prefix of [virtualPath, callerPath]) {
+      for (const prefix of [executionPath, callerPath]) {
         if (!finding.path.startsWith(`${prefix}:env.`)) continue;
-        const envKey = finding.path.slice(`${prefix}:env.`.length);
-        const input = envInputs.get(envKey);
+        const input = envInputs.get(finding.path.slice(`${prefix}:env.`.length));
         if (input) finding.path = `${callerPath}:jobs.publish.with.${input}`;
       }
-      if (finding.path.startsWith(`${virtualPath}:`)) finding.path =
-        `${callerPath}:jobs.publish.uses:provider.${finding.path.slice(virtualPath.length + 1)}`;
-      if (finding.settingLocation === virtualPath) finding.settingLocation = callerPath;
+      if (finding.path === executionPath && finding.settingLocation === executionPath) finding.path = `${callerPath}:jobs.publish.uses:provider`;
+      if (finding.path.startsWith(`${executionPath}:`)) finding.path =
+        `${callerPath}:jobs.publish.uses:provider.${finding.path.slice(executionPath.length + 1)}`;
+      if (finding.settingLocation === executionPath) finding.settingLocation = callerPath;
     }
   }
 };

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseDocument } from 'yaml';
-import { assertImplementationReachable, executionClosurePathspecs, inExecutionClosure, verifyImplementationBinding } from './verify-implementation-binding.mjs';
+import { assertImplementationReachable, executionClosurePathspecs, FULL_SHA, inExecutionClosure, RELEASE_TAG, verifyImplementationBinding } from './verify-implementation-binding.mjs';
 
 export const registryPath = 'skills/ci-github/assets/registry/ci-github-preset-assets.yml';
 export const parseYaml = (text, relative) => {
@@ -63,7 +63,7 @@ export function repositorySnapshot(root, staged = false) {
     });
   })();
   const providerTargets = paths.filter((relative) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(relative) || /^actions\/[^/]+\/action\.ya?ml$/.test(relative));
-  for (const name of ['ci-quality', 'ci-quality-platforms', 'ci-package-preparation', 'ci-release-publication', 'ci-package-publication']) {
+  for (const name of ['ci-quality', 'ci-quality-platforms', 'ci-package-preparation', 'ci-release-publication', 'ci-asset-release-publication', 'ci-package-publication']) {
     if (!providerTargets.includes(`.github/workflows/${name}.yml`)) throw new DiagnosticError(`provider-callee-missing: Missing provider callee: ${name}`, { diagnostics: { field: 'provider-callee', expected: name, observed: 'missing' } });
   }
   const registry = parseDocument(read(registryPath));
@@ -71,9 +71,21 @@ export function repositorySnapshot(root, staged = false) {
   const value = registry.toJS();
   const entries = value.providerActions.entries;
   const approved = new Map(entries.map((entry) => [entry.action, entry.commitSha]));
-  if (approved.size !== entries.length || entries.some((entry) => !/^[0-9a-f]{40}$/.test(entry.commitSha))) throw new DiagnosticError('provider-pin-registry-invalid: Invalid provider pin registry', { diagnostics: { field: 'provider-pin-registry', expected: 'unique-full-sha-pins', observed: 'invalid' } });
+  if (approved.size !== entries.length || entries.some((entry) => !FULL_SHA.test(entry.commitSha))) throw new DiagnosticError('provider-pin-registry-invalid: Invalid provider pin registry', { diagnostics: { field: 'provider-pin-registry', expected: 'unique-full-sha-pins', observed: 'invalid' } });
   const canonicalTargets = paths.filter((relative) => /^workflows\/.+\.ya?ml$/.test(relative));
   const targets = [...providerTargets, ...canonicalTargets];
+  if (staged) {
+    // One call for every target, because a call per file spends most of the staged validation time starting git.
+    const batch = execFileSync('git', ['cat-file', '--batch'], { cwd: root, input: targets.map((relative) => `${before}:${relative}\n`).join(''), maxBuffer: 16 * 1024 * 1024 });
+    let offset = 0;
+    for (const relative of targets) {
+      const start = batch.indexOf('\n', offset) + 1;
+      const size = Number(/ blob (\d+)$/.exec(batch.toString('utf8', offset, start - 1))?.[1]);
+      if (!Number.isInteger(size)) throw new DiagnosticError(`provider-target-unreadable: ${relative}`, { diagnostics: { field: 'provider-target', expected: 'regular-blob', observed: 'unreadable', path: relative } });
+      contents.set(relative, batch.toString('utf8', start, start + size));
+      offset = start + size + 1;
+    }
+  }
   return { read, registry: value, approved, targets, providerTargets, before, assertUnchanged: () => {
     if (staged && git('write-tree') !== before) throw new DiagnosticError('provider-snapshot-changed: Staged snapshot changed during provider validation', { diagnostics: { field: 'staged-snapshot', expected: 'unchanged', observed: 'changed' } });
     if (!staged && [...contents].some(([relative, content]) => rawRead(relative) !== content)) throw new DiagnosticError('provider-snapshot-changed: Worktree snapshot changed during provider validation', { diagnostics: { field: 'worktree-snapshot', expected: 'unchanged', observed: 'changed' } });
@@ -83,7 +95,7 @@ export function repositorySnapshot(root, staged = false) {
 export function checkRepository(root, staged = false, options = {}) {
   const snapshot = repositorySnapshot(root, staged);
   const binding = snapshot.registry.actionization.implementationSource;
-  if (!/^[0-9a-f]{40}$/.test(binding.exactRef) || binding.repository !== 'a3-suite/a3-ci-github') throw new DiagnosticError('implementation-binding-identity-invalid: Invalid first-party Action binding', { diagnostics: { field: 'implementation-binding', expected: 'a3-suite/a3-ci-github-full-sha', observed: 'invalid' } });
+  if (!FULL_SHA.test(binding.exactRef) || binding.repository !== 'a3-suite/a3-ci-github') throw new DiagnosticError('implementation-binding-identity-invalid: Invalid first-party Action binding', { diagnostics: { field: 'implementation-binding', expected: 'a3-suite/a3-ci-github-full-sha', observed: 'invalid' } });
   const diagnostics = snapshot.providerTargets.flatMap((relative) => checkProviderReferences(snapshot.read(relative), relative, snapshot.approved, binding));
   const connection = checkActionReferences(root, snapshot, options);
   diagnostics.push(...connection.diagnostics);
@@ -199,7 +211,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       const arg = args[index];
       if (flags.has(arg) || !['--staged', '--contracts', '--preparation', '--candidate', '--release-tag'].includes(arg)) throw new DiagnosticError('provider-reference-arguments-invalid', { diagnostics: { field: 'arguments', expected: 'Usage: node runtime/repository/check-provider-references.mjs [--staged] [--contracts] [--preparation|--candidate] or --contracts --release-tag <vX.Y.Z>', observed: 'invalid-arguments' } });
       flags.add(arg);
-      if (arg === '--release-tag') { options.releaseTag = args[++index]; if (!/^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/.test(options.releaseTag ?? '')) throw new DiagnosticError('provider-reference-release-tag-invalid', { diagnostics: { field: 'release-tag', expected: 'vX.Y.Z', observed: 'invalid' } }); }
+      if (arg === '--release-tag') { options.releaseTag = args[++index]; if (!RELEASE_TAG.test(options.releaseTag ?? '')) throw new DiagnosticError('provider-reference-release-tag-invalid', { diagnostics: { field: 'release-tag', expected: 'vX.Y.Z', observed: 'invalid' } }); }
     }
     options.candidate = flags.has('--candidate');
     options.preparation = flags.has('--preparation');

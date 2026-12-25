@@ -1,22 +1,17 @@
 # CI runtime 境界
 
-## 理解できること
-- CI workflow runtime と workflow 外解析の境界
-- a3 系 CLI の扱い
-- CI に組み込む検証の置き換え方
-- project が管理する CI 資材の配置先
-- 導入・保守の手順で使うプレースホルダ
-
 ## 本文
-### 目的
-- CI workflow runtime の実行時依存を増やさず、再現性と保守性を維持する。
-- ローカル保守・解析・回帰確認の補助コマンドを CI runtime に混入させない。
-
 ### CI workflow runtime
 - Agent Skills と a3 系 CLI を CI の実行時の前提・依存にしない規則は ci スキルに従う。
 - provider の workflow runtime と project-local CI script から `a3-lint` / その他 `a3-*` コマンドを直接実行しない。
 - a3 系 CLI が必要に見える検証は、標準 Action / reusable workflow を優先し、対象言語の標準ツールで成立するか確認する。project-local script は標準では成立しない project 固有の差分に限定する。
 - 共通資材を導入先へ不要にコピー・Git管理させない。CI 内で固定版・完全性を確認して取得する資材は、Git管理する project 固有sourceと区別する。CI workflow runtime からスキル保管場所を参照しない。
+
+### script の実行前提
+- 再利用 asset の runtime と toolchain は、選択した asset または provider の公開契約に従って固定する。project-owned 実装は project の実行基盤に従う。
+- project root で実行する。実行前提を満たせない場合は、追加 build を既定化せず project の実行方式を再検討する。
+- 配布元の source path（`assets/registry/ci-script-assets.yml` の `pathResolution`）は、asset を project へ配置する準備時だけ参照する。
+- `copyable: true` の asset を配置する場合は、選択した entrypoint と、それが直接参照する helper を `.ci/scripts/` の同じディレクトリに置き、共有補助モジュールは直接実行しない。`copyable: false` の asset は導入先へコピーしない。
 
 ### workflow 外解析
 - CI 結果の解析は workflow provider 外で実施できる。
@@ -50,7 +45,3 @@
 ### ローカル保守・回帰確認
 - ローカル保守、スキル検証、回帰確認では a3 系 CLI を使用してよい。
 - ローカルでの使用可否は、対象スキルまたは対象リポジトリの検証手順に従う。
-
-### 関連
-- `references/analyze-ci-result.guide.md`
-- `references/ci-script-catalog.reference.md`

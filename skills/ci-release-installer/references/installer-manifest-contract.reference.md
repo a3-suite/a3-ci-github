@@ -21,25 +21,21 @@
 - checksum は必須とし、signature は任意とする。signature を使う場合も checksum と同じ検証段階で扱う。重要 artifact の改ざん耐性を上げる場合だけ、production artifact の signature 必須化を検討する。
 - 標準経路では、production installer は source archive から暗黙に build しない。build が必要な場合は CI など installer 外で artifact を生成する。
 - production で source archive を扱う場合は、archive 自体を検証済み配布物として扱い、本番 host での build や dependency resolve を伴わせない。
-- installer は同一 managed root の lock を必ず取得し、並行実行を拒否する。
+- installer は同一 managed root の lock を必ず取得し、並行実行を拒否する。取得できない場合は managed root を変更しない。
 - managed root の通常配置は service user で行い、root 権限は system service 登録や owner 正規化など必要な操作に限定する。
 - artifact rollback と data restore は分離する。data restore は明示 contract がある場合だけ扱う。
 - lifecycle script や hook は既定で禁止し、必要な場合だけ共通の lifecycle hook policy で明示許可する。
-- artifact、shared asset、SBOM は verified placement asset として扱う。
-- shared asset と SBOM は任意項目だが、使う場合は artifact と同じく checksum / signature 検証を必須にする。
-- manifest に指定された verified placement asset の検証が1つでも失敗した場合、installer は commit phase に進まない。
 - uninstall / cleanup は標準 installer に含めず、別運用または別 command として扱う。
 - installer が health / rollback を担当する場合、health check は process 起動だけでなく、URL または command の成功条件、timeout、retry、失敗時 rollback を固定する。
 - service 停止は artifact と manifest に指定されたすべての verified placement asset の検証完了後に限定し、activation strategy に応じた switch と restart が必要な場合だけ、その直前に寄せる。
 - activation strategy は installer が検証済み release を稼働対象へ反映する方法、または外部切替へ引き渡す方法を表し、switch phase の責務を固定する。
-- production installer は install state を現在状態の正本として必須にする。
+- production installer は install state を現在状態の正本として必須にする。install state path がない場合は実行を開始しない。
 - per-user プロファイルでは Unix は `~/...`、Windows は `%LOCALAPPDATA%\...` / `%USERPROFILE%\...` のプレースホルダを許可し、installer が実行時に展開する。system-wide は絶対パスを使う。
-- managed root / launcher は選択したプロファイルの許可 base に一致させ、launcher は managed root 外に置く。
-- launcher の配置許可 base、installer 管理判定、衝突時の扱いは「launcher 安全不変条件」を正本とする。
-- `external-orchestrated` では install state を未反映 release の成功状態として更新せず、検証済み release の引き渡しは handoff state に分ける。
+- managed root は選択した配置プロファイルの base に一致させる。launcher の配置、installer 管理判定、衝突時の扱いは「launcher 安全不変条件」を正本とする。
+- `external-orchestrated` では install state を未反映 release の成功状態として更新せず、検証済み release の引き渡しは handoff state に分ける。handoff state path がない場合は、install state に代替記録せず失敗する。
 - install state は既存プロジェクトの SSOT がない場合 JSON を推奨する。
 - installer は SBOM や vulnerability scan result を生成しない。添付済み SBOM を扱う場合だけ検証、配置、記録する。
-- audit log は install state から分離する。audit log を扱う場合、manifest は audit log path と audit log policy を持ち、実行主体、実行時刻、理由は execution request から受け取る。
+- audit log は install state から分離する。audit log を扱う場合、manifest は audit log path と audit log policy を持つ。記録する値の取得元と記録境界は、インストーラ audit log 契約に従う。
 - config schema を扱う場合、manifest は config schema reference と config schema version だけを持つ。schema 定義本体は project SSOT とし、installer は project adapter が解決した schema で required key / deprecated key の検証だけを行い、ユーザー設定を自動 merge しない。
 - rollback 不可の変更がある場合は、roll forward または manual recovery の条件を manifest に明示する。
 - required installer version を満たさない installer は manifest を拒否する。
@@ -65,7 +61,6 @@
 | system-wide | Windows | `%ProgramFiles%\<vendor>\<app>\bin\<binary>.exe` | `%ProgramData%\<vendor>\<app>\<channel>` |
 
 - managed root 配下は `releases/<version>`、`current`、`install.lock`、`state/install-state.json` を基本構造とする。
-- launcher は managed root 外に置いてよい。配置を許可する base は「launcher 安全不変条件」を正本とする。
 - PATH 登録は自動変更しない。自動登録は project override とする。
 - launcher がある場合は、成功時と no-op 時に、launcher と同じコマンド名が実行時の PATH でどれに解決されるかを確認する。dry-run は対象外とする。
   - launcher 以外が先に解決される場合はそのパスと launcher の場所を、解決されない場合は launcher の場所を案内する。
@@ -76,6 +71,7 @@
 - managed root は `<base>/<app...>` の深さを持つアプリ固有ディレクトリに限定し、filesystem root、Windows drive root、ホームディレクトリそのもの（`/home/<user>`、`/Users/<user>` など）、OS 予約領域（`/etc`、`/usr`、`/var`、`/System`、`<drive>:\Windows` など）を拒否する。
 - Windows では drive root と UNC share root 自体を拒否し、`<drive>\<base>\<app...>` または `\\<server>\<share>\<app...>` の深さを要求する。
 - OS 予約領域配下の許可例外は `/usr/local/<app>`、`/var/lib/<app>`、`/var/opt/<app>`、`/Library/Application Support/<app>`、fixture / test で使う一時領域（`/tmp/<app>`、`/private/tmp/<app>`、`/var/tmp/<app>`、`/private/var/tmp/<app>`、`/var/folders/<...>`、`/private/var/folders/<...>`）に限定し、これらの base 自体は拒否する。
+- managed root が以上の条件に反する場合、installer は取得や配置を開始しない。
 
 ## launcher 安全不変条件
 - launcher は managed root 外に置き、配置プロファイル別の許可 base（per-user は `~/.local/bin` または `%LOCALAPPDATA%\Programs`、system-wide は `/usr/local/bin` または `%ProgramFiles%`）に限定する。
@@ -93,10 +89,9 @@
 
 ## validation policy
 - production manifest の未知 field は拒否する。拡張は schema version を上げて扱う。
-- managed root は filesystem root、Windows drive root、ホームディレクトリそのもの、OS 予約領域を拒否し、「配置プロファイルと managed root」の深さと許可例外の範囲で検証する。
 - production download URL は `https://` を基本とし、`file://` は fixture / test だけで許可する。
 - proxy は明示設定だけ許可し、production では TLS 検証無効化を禁止する。
-- archive 展開では absolute path、parent traversal、symlink entry を拒否する。
+- archive 展開では absolute path、parent traversal、symlink entry を拒否し、検出した場合は staging へ反映しない。
 - archive entry の permission をそのまま信頼せず、installer 側で明示的に設定する。
 - 設定ファイル parser は `KEY=VALUE` と single quote / double quote 程度に限定する。
 - command substitution、`export`、複数行、`source` は設定ファイル文法として許可しない。
@@ -113,9 +108,9 @@
 
 ## verified placement asset
 - verified placement asset は、installer が検証後に配置または記録する配布単位を表す。
-- artifact、shared asset、SBOM は同じ verified placement asset 検証規則に従う。
+- artifact、shared asset、SBOM は同じ検証規則に従う。shared asset と SBOM は任意項目だが、使う場合の検証は必須とする。
 - verified placement asset を manifest に含める場合、取得元、配置先、file name、checksum と任意の signature を固定する。
-- verified placement asset の checksum / signature が一致しない場合、installer は commit phase に進まない。
+- manifest に指定された verified placement asset の検証が1つでも失敗した場合、installer は commit phase に進まず、配置、handoff state 記録、activation state 変更、install state 更新を行わない。
 
 | 項目 | 意味 |
 | --- | --- |
@@ -259,28 +254,14 @@
 
 ## 禁止項目
 - GitHub branch、moving tag、registry の `latest`、version range、SNAPSHOT を production / release 用 manifest の固定入力にしない。
-- JRE、Node.js、package manager の download URL や checksum を共通 manifest に含めない。runtime bootstrap は project override の別契約で扱う。
-- 認証 token、secret、認証 header を manifest に含めない。
-- target platform id を省略せず、use case 契約にない値を独自追加しない。
-- self-contained native asset の manifest に external runtime prerequisite を含めない。
-- `install`、`upgrade`、`repair`、`dry-run` などの実行 mode を manifest に含めない。
+- JRE、Node.js、package manager の download URL や checksum を共通 manifest に含めない。
+- target platform id を省略せず、use case 契約にない値を独自追加しない。どちらかに当たる場合、installer は取得や配置を開始しない。
 - fallback registry や fallback URL を暗黙に許可しない。
-- production 用 manifest に source build を暗黙実行する指定を含めない。source build は project override の別契約で扱う。
-- production 用 manifest に lifecycle script / hook の暗黙実行を含めない。
 - vulnerability scan の合否判定や OS patch 実行を manifest に含めない。
 
 ## 受け入れ条件
 - manifest と checksum / signature が一致しない場合、installer は配置、handoff state 記録、activation state 変更を行わない。
 - external runtime を要求する use case で runtime が存在しない、または required version を満たさない場合、installer は runtime を導入せず失敗する。
-- target platform id がない、または use case 契約の許可値ではない場合、installer は取得や配置を開始しない。
 - platform-specific asset が target platform id と一致しない場合、installer は取得や配置を開始しない。
-- managed root が広すぎる（filesystem root、Windows drive root、ホームディレクトリそのもの、OS 予約領域）場合、installer は取得や配置を開始しない。
 - installer 実行時に、検証済み manifest とは別の manifest を再取得しない。
-- artifact rollback と data restore が同じ自動処理に混在していない。
-- lock を取得できない場合、installer は managed root を変更しない。
-- launcher が管理外の既存ファイルと衝突する場合、installer は switch を行わない。
 - switch または record の失敗時、installer は変更した launcher を旧状態へ復元する。
-- unsafe archive entry を検出した場合、installer は staging 反映を行わない。
-- manifest に指定された verified placement asset の checksum / signature が一致しない場合、installer は配置、handoff state 記録、activation state 変更、install state 更新を行わない。
-- production installer で install state path がない場合、installer は実行を開始しない。
-- `external-orchestrated` で handoff state path がない場合、installer は未反映 release を install state に代替記録せず失敗する。

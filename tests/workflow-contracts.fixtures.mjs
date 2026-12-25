@@ -19,6 +19,12 @@ import { releaseSkillsFixture } from '../runtime/release-publication/tests/fixtu
 const spawnTimeoutMs = 5000; // git and shell steps: measured max 0.17s
 const mediumSpawnTimeoutMs = 11000; // provider reference checks in a cloned fixture: measured max 2.0s
 const slowSpawnTimeoutMs = 35000; // provider reference check over the full contract set: measured max 6.4s
+// A timed-out child has a null status, which reads as a wrong or even an expected failure; report the timeout itself.
+const runProcess = (command, args, options) => {
+  const result = spawnSync(command, args, options);
+  if (result.error) throw result.error;
+  return result;
+};
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (relative) => readFileSync(path.join(root, relative), 'utf8');
@@ -92,7 +98,7 @@ const assertPublicationEntry = (text, kind) => {
     CALLER_WORKFLOW_REF: `example/consumer/.github/workflows/${kind}-publication-caller.yml@refs/heads/main`,
     CONTROL_SHA: 'a'.repeat(40),
   };
-  const run = (env) => spawnSync('bash', ['-c', entry.run], { encoding: 'utf8', env: { PATH: process.env.PATH, ...env }, timeout: spawnTimeoutMs });
+  const run = (env) => runProcess('bash', ['-c', entry.run], { encoding: 'utf8', env: { PATH: process.env.PATH, ...env }, timeout: spawnTimeoutMs });
   expect(run(valid).status).toBe(0);
   for (const [field, values] of Object.entries({
     REPOSITORY: ['', 'other/consumer'], DEFAULT_BRANCH: ['', 'feature'],
@@ -110,7 +116,8 @@ const assertPublicationControl = (text, kind) => {
     const job = workflow.jobs[jobName];
     if (jobName !== entryJob) {
       expect([job.needs].flat().includes('authority')).toBeTruthy();
-      if (job.if !== undefined) expect(job.if).toMatch(/needs\.authority\.result == 'success'/);
+      // This condition has no status function, so GitHub keeps the implicit success() of the needed jobs.
+      if (job.if !== undefined && job.if !== "inputs.language-profile != ''") expect(job.if).toMatch(/needs\.authority\.result == 'success'/);
       expect(job.steps.some(step => step.id === 'publication-entry')).toBe(false);
     }
     const index = job.steps.findIndex(step => step.uses?.startsWith('actions/checkout@') && step.with?.ref === '${{ github.workflow_sha }}');
@@ -131,7 +138,7 @@ const referenceFixture = (t) => {
       t.onTestFinished(() => rmSync(fixture, { recursive: true, force: true }));
       execFileSync('git', ['clone', '--shared', '--no-checkout', root, fixture], { stdio: 'pipe', timeout: spawnTimeoutMs });
       const releaseTag = repositorySnapshot(root).registry.actionization.implementationSource.releaseTag;
-      if (spawnSync('git', ['merge-base', '--is-ancestor', actionRef, `${releaseTag}^{commit}`], { cwd: fixture, timeout: spawnTimeoutMs }).status !== 0) {
+      if (runProcess('git', ['merge-base', '--is-ancestor', actionRef, `${releaseTag}^{commit}`], { cwd: fixture, timeout: spawnTimeoutMs }).status !== 0) {
         execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'tag', '-f', '-a', releaseTag, '-m', releaseTag, actionRef], { cwd: fixture, stdio: 'pipe', timeout: spawnTimeoutMs });
       }
       mkdirSync(path.join(fixture, 'actions'));
@@ -156,6 +163,10 @@ const assertPublicationReadback = (publicationSteps) => {
   const verifyIndex = publicationSteps.findIndex(step => step.id === 'verify_publication');
   expect(publishIndex).toBeGreaterThanOrEqual(0);
   expect(verifyIndex).toBeGreaterThan(publishIndex);
+  for (const index of [publishIndex, verifyIndex]) {
+    expect(publicationSteps[index].if, publicationSteps[index].id).toBeUndefined();
+    expect(publicationSteps[index]['continue-on-error'] ?? false, publicationSteps[index].id).toBe(false);
+  }
   const writeDirectory = publicationSteps[publishIndex].with['write-output-directory'];
   expect(publicationSteps[verifyIndex].uses).toMatch(new RegExp(`/ci-release-publication-verifier@${actionRef}$`));
   expect(publicationSteps[verifyIndex].with).toMatchObject({
@@ -165,4 +176,4 @@ const assertPublicationReadback = (publicationSteps) => {
   });
 };
 
-export { assertPublicationReadback, spawnTimeoutMs, mediumSpawnTimeoutMs, slowSpawnTimeoutMs, root, read, actionRef, includesAll, jobBlock, stepsOf, stepContaining, stepIndexContaining, stepBlock, summaryNeeds, assertNeeds, unitRecord, assertPublicationEntry, assertPublicationControl, referenceFixture, pinOldActionReferences };
+export { assertPublicationReadback, runProcess, spawnTimeoutMs, mediumSpawnTimeoutMs, slowSpawnTimeoutMs, root, read, actionRef, includesAll, jobBlock, stepsOf, stepContaining, stepIndexContaining, stepBlock, summaryNeeds, assertNeeds, unitRecord, assertPublicationEntry, assertPublicationControl, referenceFixture, pinOldActionReferences };

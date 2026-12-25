@@ -193,13 +193,15 @@ function Find-PathCommand([string]$Name) {
     }
   }
 }
-function Invoke-CleanupStep([string]$Label, [scriptblock]$Action) {
+# 変更前へ戻せなかった対象は rollback、成否に影響しない後始末の対象は cleanup として区別する。
+function Invoke-CleanupStep([string]$Label, [scriptblock]$Action, [string]$Kind = 'cleanup') {
   try { & $Action }
   catch {
-    [Console]::Error.WriteLine("rollback failed ($Label): $($_.Exception.Message)")
+    [Console]::Error.WriteLine("$Kind failed ($Label): $($_.Exception.Message)")
     $script:exitCode = 2
   }
 }
+function Invoke-RollbackStep([string]$Label, [scriptblock]$Action) { Invoke-CleanupStep $Label $Action 'rollback' }
 function Assert-NoReparsePointPath([string]$Path) {
   $current = [IO.Path]::GetPathRoot($Path)
   $relative = $Path.Substring($current.Length)
@@ -385,9 +387,20 @@ try {
       Assert-NoReparsePointPath $launcher
       $nextLauncher = Join-Path ([IO.Path]::GetDirectoryName($launcher)) ('.launcher-' + [Guid]::NewGuid().ToString('N') + '.tmp')
       [IO.File]::Copy((Join-Path $release $relativeBinary), $nextLauncher, $true)
-      $launcherSet = $true
-      if ($launcherExisted) { [IO.File]::Replace($nextLauncher, $launcher, [NullString]::Value) }
-      else { [IO.File]::Move($nextLauncher, $launcher) }
+      # preflight 後に置かれた管理外 launcher を rollback で消さないよう、配置の成否で記録する。
+      if ($launcherExisted) {
+        if ((Get-FileHash -LiteralPath $launcher -Algorithm SHA256).Hash -ne $currentState['binaryChecksum']) {
+          throw "launcher path already exists and is not installer-managed: $launcher"
+        }
+        # Replace が途中で失敗しても旧 launcher を書き戻せるよう、先に記録する。
+        $launcherSet = $true
+        [IO.File]::Replace($nextLauncher, $launcher, [NullString]::Value)
+      }
+      else {
+        # Move は既存 file があれば失敗し、競合した file を置き換えない。
+        [IO.File]::Move($nextLauncher, $launcher)
+        $launcherSet = $true
+      }
     }
     $nextState = Join-Path ([IO.Path]::GetDirectoryName($state)) ('.install-state-' + [Guid]::NewGuid().ToString('N') + '.tmp')
     $lines = @(
@@ -415,23 +428,35 @@ catch {
 }
 finally {
   if ($switched -and -not $committed) {
-    Invoke-CleanupStep 'pointer' {
+    Invoke-RollbackStep 'pointer' {
       if ($null -ne $oldPointer) { [IO.File]::WriteAllText($pointer, $oldPointer, [Text.UTF8Encoding]::new($false)) }
       elseif (Test-Path -LiteralPath $pointer) { [IO.File]::Delete($pointer) }
     }
-    Invoke-CleanupStep 'state' {
+    Invoke-RollbackStep 'state' {
       if ($null -ne $oldState) { [IO.File]::WriteAllBytes($state, $oldState) }
       elseif (Test-Path -LiteralPath $state) { [IO.File]::Delete($state) }
     }
     if ($launcherSet) {
-      Invoke-CleanupStep 'launcher' {
+      Invoke-RollbackStep 'launcher' {
+        # 配置後に第三者が置き換えた launcher は戻さず、復元できなかったことを示す。
+        $placedLauncher = Get-Item -LiteralPath $launcher -Force -ErrorAction SilentlyContinue
+        if ($placedLauncher -and ($placedLauncher.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+          throw "launcher changed after placement and was left unchanged: $launcher"
+        }
+        if (Test-Path -LiteralPath $launcher -PathType Leaf) {
+          $currentLauncher = (Get-FileHash -LiteralPath $launcher -Algorithm SHA256).Hash
+          if ($currentLauncher -ne $binaryChecksum -and
+              -not ($launcherExisted -and $currentLauncher -eq $currentState['binaryChecksum'])) {
+            throw "launcher changed after placement and was left unchanged: $launcher"
+          }
+        }
         if ($launcherExisted) { [IO.File]::WriteAllBytes($launcher, $oldLauncherBytes) }
         elseif (Test-Path -LiteralPath $launcher) { [IO.File]::Delete($launcher) }
       }
     }
   }
   if ($releasePlaced -and -not $committed -and (Test-Path -LiteralPath $release)) {
-    Invoke-CleanupStep 'new release' { [IO.Directory]::Delete($release, $true) }
+    Invoke-RollbackStep 'new release' { [IO.Directory]::Delete($release, $true) }
   }
   if ($nextPointer -and (Test-Path -LiteralPath $nextPointer)) {
     Invoke-CleanupStep 'temporary pointer' { [IO.File]::Delete($nextPointer) }
@@ -450,7 +475,7 @@ finally {
       Invoke-CleanupStep 'previous release cleanup' { [IO.Directory]::Delete($oldRelease, $true) }
     }
     else {
-      Invoke-CleanupStep 'previous release restore' { [IO.Directory]::Move($oldRelease, $release) }
+      Invoke-RollbackStep 'previous release restore' { [IO.Directory]::Move($oldRelease, $release) }
     }
   }
   if ($lockOwned) {

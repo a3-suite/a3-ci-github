@@ -13,8 +13,8 @@ const yaml = require(yamlModule) as {
   parseDocument(text: string, options?: object): { errors: Array<{ message: string }>; toJS(): unknown };
 };
 
-import { isMap, map, strings, isSafeProviderConfigPath } from './preset-model.ts';
-import type { ValueMap, ResourceSource, WorkflowAsset, OptionalWorkflowAsset, Preset, ProviderAsset, StandardImplementation, AdapterBundle, ActionTarget, RegistryData, DiagnosticReport, TriggerExtensionRule } from './preset-model.ts';
+import { FULL_SHA, isMap, map, RELEASE_TAG, REUSABLE_WORKFLOW_BINDINGS, strings, isSafeProviderConfigPath } from './preset-model.ts';
+import type { ValueMap, ResourceSource, WorkflowAsset, OptionalWorkflowAsset, Preset, ProviderAsset, StandardImplementation, AdapterBundle, ActionTarget, RegistryData, ReusableBindings, DiagnosticReport, TriggerExtensionRule } from './preset-model.ts';
 import { add } from './validation-report.ts';
 
 export const SOURCE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -28,7 +28,6 @@ const CI_ASSET_REGISTRY_PATH = path.resolve(
   'skills/ci-github/assets/registry/ci-script-assets.yml',
 );
 const SELF_SKILL = path.basename(SKILL_ROOT);
-const FULL_SHA = /^[0-9a-f]{40}$/;
 
 export const parseYaml = (text: string, displayPath: string, report?: DiagnosticReport): unknown => {
   const document = yaml.parseDocument(text, { prettyErrors: false });
@@ -219,7 +218,7 @@ const interpretActionization = (
       message: 'Action target declaration or availability status is invalid',
     });
   }
-  if (!/^v\d+\.\d+\.\d+$/.test(actionReleaseTag)) add(report.mismatches, {
+  if (!RELEASE_TAG.test(actionReleaseTag)) add(report.mismatches, {
     path: 'actionization.implementationSource.releaseTag',
     message: 'a3 Action release tag must be an exact vX.Y.Z tag',
   });
@@ -264,10 +263,10 @@ export const loadRegistry = (report: DiagnosticReport): RegistryData => {
   const providerActionPinFields = strings(pinCompanion.fields);
   const providerId = String(map(registry.provider).id ?? '');
   const conformance = map(registry.conformance);
-  const reusableBindings: Pick<RegistryData, 'qualityReusableWorkflow' | 'qualityPlatformsReusableWorkflow' | 'packagePreparationReusableWorkflow' | 'releasePublicationReusableWorkflow' | 'assetReleasePublicationReusableWorkflow' | 'packagePublicationReusableWorkflow'> = {};
+  const reusableBindings: ReusableBindings = {};
   const manifestPath = path.join(SOURCE_ROOT, 'manifest.json');
   const manifest = fs.existsSync(manifestPath) ? map(JSON.parse(fs.readFileSync(manifestPath, 'utf8'))) : {};
-  for (const key of ['qualityReusableWorkflow', 'qualityPlatformsReusableWorkflow', 'packagePreparationReusableWorkflow', 'releasePublicationReusableWorkflow', 'assetReleasePublicationReusableWorkflow', 'packagePublicationReusableWorkflow'] as const) {
+  for (const key of REUSABLE_WORKFLOW_BINDINGS) {
     const reusable = map(registry[key]);
     if (typeof reusable.source !== 'string' || !/^\.github\/workflows\/[a-z0-9-]+\.ya?ml$/.test(reusable.source)
       || typeof reusable.referencePlaceholder !== 'string'

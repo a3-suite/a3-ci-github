@@ -7,28 +7,26 @@ import json
 import re
 import shlex
 import sys
-import zipfile
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from builder_common import (
+    CANDIDATE_RECORD_NAME,
     AssemblyError,
-    _checksum_bytes,
+    _embed_runtime_values,
     _read_json_object,
     _read_regular_file,
+    _read_source_snapshot,
+    _require_new_output,
+    _require_unfinalized_output,
     _sha256,
     _snapshot_source,
-    _source_checksum,
-    _write_json,
-    _zip_info,
+    _write_candidate_record,
+    _write_final_evidence,
+    _write_source_snapshot,
 )
 
 BUILDER_IDENTITY = "installer.github-release-native-shared.script-builder.v2"
-CANDIDATE_RECORD_NAME = "installer-asset-candidate.json"
-VERIFICATION_RECORD_NAME = "installer-verification-evidence.json"
-EVIDENCE_RECORD_NAME = "installer-asset-evidence.json"
-SOURCE_SNAPSHOT_NAME = ".installer-source.zip"
-RUNTIME_VALUES_MARKER = "# __INSTALLER_RUNTIME_VALUES__"
 SOURCE_ENTRYPOINT = "install.sh"
 SUPPORTED_PLATFORMS = ("linux-x86_64", "macos-arm64")
 PLACEHOLDER_PATTERN = re.compile(r"<[^<>]+>")
@@ -76,16 +74,12 @@ def _platform_prefix(platform: str) -> str:
 
 
 def _render_wrapper(source: bytes, entries: list[tuple[str, str, str]]) -> bytes:
-    marker = RUNTIME_VALUES_MARKER.encode()
-    if source.count(marker) != 1:
-        raise AssemblyError("wrapper source must contain one runtime values marker")
     lines: list[str] = []
     for platform, url, checksum in sorted(entries):
         prefix = _platform_prefix(platform)
         lines.append(f"{prefix}_INSTALLER_URL={shlex.quote(url)}")
         lines.append(f"{prefix}_INSTALLER_CHECKSUM={shlex.quote(checksum)}")
-    config = "\n".join(lines).encode()
-    return source.replace(marker, config.rstrip(b"\n"))
+    return _embed_runtime_values(source, "\n".join(lines).encode(), "wrapper")
 
 
 def _validate_platform_installer(
@@ -116,12 +110,7 @@ def assemble_candidate(
     assembly_id: str,
 ) -> dict[str, str]:
     """Build a deterministic shared wrapper embedding verified payloads."""
-    if output_dir.exists():
-        raise AssemblyError(f"output directory already exists: {output_dir}")
-    if not output_dir.parent.is_dir():
-        raise AssemblyError(
-            f"output parent directory does not exist: {output_dir.parent}"
-        )
+    _require_new_output(output_dir)
     if set(installer_paths) != set(SUPPORTED_PLATFORMS):
         raise AssemblyError(
             "shared wrapper requires both supported platforms: "
@@ -158,76 +147,31 @@ def assemble_candidate(
     asset_path = output_dir / asset_name
     asset_path.write_bytes(wrapper_bytes)
     asset_path.chmod(0o755)
-    with zipfile.ZipFile(output_dir / SOURCE_SNAPSHOT_NAME, mode="x") as archive:
-        for relative_path, payload, mode in snapshot:
-            archive.writestr(_zip_info(relative_path.as_posix(), mode), payload)
-
-    asset_checksum = _sha256(asset_path.read_bytes())
-    (output_dir / f"{asset_name}.sha256").write_bytes(_checksum_bytes(asset_checksum, asset_name))
-    candidate_path = output_dir / CANDIDATE_RECORD_NAME
-    _write_json(
-        candidate_path,
+    _write_source_snapshot(output_dir, snapshot)
+    return _write_candidate_record(
+        output_dir,
+        asset_name,
         {
             "assembly_id": assembly_id,
-            "asset_checksum": f"sha256:{asset_checksum}",
-            "asset_name": asset_name,
             "builder_identity": BUILDER_IDENTITY,
             "platform_installers": installers,
             "source_revision": source_revision,
         },
     )
-    return {
-        "asset": asset_path.name,
-        "asset_checksum": f"sha256:{asset_checksum}",
-        "candidate": candidate_path.name,
-    }
 
 
-def _read_snapshot_entrypoint(output_dir: Path) -> tuple[bytes, str]:
-    try:
-        with zipfile.ZipFile(output_dir / SOURCE_SNAPSHOT_NAME) as archive:
-            names = [entry.filename for entry in archive.infolist()]
-            if len(names) != len(set(names)):
-                raise AssemblyError("source snapshot contains duplicate entries")
-            payload = archive.read(SOURCE_ENTRYPOINT)
-    except (KeyError, zipfile.BadZipFile) as error:
-        raise AssemblyError(
-            "candidate source snapshot must be a readable ZIP"
-        ) from error
-    return payload, _source_checksum_from_zip(output_dir / SOURCE_SNAPSHOT_NAME)
-
-
-def _source_checksum_from_zip(path: Path) -> str:
-    with zipfile.ZipFile(path) as archive:
-        snapshot = []
-        for entry in sorted(archive.infolist(), key=lambda item: item.filename):
-            relative_name = entry.filename
-            if (
-                not relative_name
-                or PurePosixPath(relative_name).is_absolute()
-                or ".." in PurePosixPath(relative_name).parts
-            ):
-                raise AssemblyError("source snapshot contains an unsafe path")
-            mode = 0o755 if ((entry.external_attr >> 16) & 0o111) else 0o644
-            snapshot.append((PurePosixPath(relative_name), archive.read(entry), mode))
-    return _source_checksum(snapshot)
+def _read_snapshot_entrypoint(output_dir: Path) -> bytes:
+    for relative_path, payload, _ in _read_source_snapshot(output_dir):
+        if relative_path.as_posix() == SOURCE_ENTRYPOINT:
+            return payload
+    raise AssemblyError("candidate source snapshot must be a readable ZIP")
 
 
 def finalize_evidence(
     *, output_dir: Path, verification_evidence_path: Path
 ) -> dict[str, str]:
     """Finalize evidence after verification of the exact candidate wrapper."""
-    if output_dir.is_symlink() or not output_dir.is_dir():
-        raise AssemblyError(
-            f"candidate output must be a non-symlink directory: {output_dir}"
-        )
-    final_paths = [
-        output_dir / VERIFICATION_RECORD_NAME,
-        output_dir / EVIDENCE_RECORD_NAME,
-        output_dir / f"{EVIDENCE_RECORD_NAME}.sha256",
-    ]
-    if any(path.exists() or path.is_symlink() for path in final_paths):
-        raise AssemblyError("final evidence output already exists")
+    _require_unfinalized_output(output_dir)
 
     _, candidate = _read_json_object(
         output_dir / CANDIDATE_RECORD_NAME, "candidate record"
@@ -259,7 +203,7 @@ def finalize_evidence(
     if f"sha256:{_sha256(asset_bytes)}" != asset_checksum:
         raise AssemblyError("candidate wrapper checksum mismatch")
 
-    entrypoint, _ = _read_snapshot_entrypoint(output_dir)
+    entrypoint = _read_snapshot_entrypoint(output_dir)
     entries: list[tuple[str, str, str]] = []
     for platform, data in installers.items():
         if not isinstance(data, dict):
@@ -301,12 +245,9 @@ def finalize_evidence(
     if verification.get("platform_installer_checksums") != expected_checksums:
         raise AssemblyError("verification evidence platform checksum mismatch")
 
-    verification_path = output_dir / VERIFICATION_RECORD_NAME
-    verification_path.write_bytes(verification_bytes)
-    verification_checksum = _sha256(verification_bytes)
-    evidence_path = output_dir / EVIDENCE_RECORD_NAME
-    evidence_bytes = _write_json(
-        evidence_path,
+    return _write_final_evidence(
+        output_dir,
+        verification_bytes,
         {
             "assembly_id": assembly_id,
             "asset_checksum": asset_checksum,
@@ -314,25 +255,15 @@ def finalize_evidence(
             "builder_identity": BUILDER_IDENTITY,
             "platform_installers": installers,
             "source_revision": source_revision,
-            "verification_result": {
-                "evidence_checksum": f"sha256:{verification_checksum}",
-                "evidence_file": verification_path.name,
-                "platform_installer_checksums": expected_checksums,
-                "source_revision": source_revision,
-                "status": "passed",
-                "suite": suite,
-                "wrapper_checksum": asset_checksum,
-            },
+        },
+        {
+            "platform_installer_checksums": expected_checksums,
+            "source_revision": source_revision,
+            "status": "passed",
+            "suite": suite,
+            "wrapper_checksum": asset_checksum,
         },
     )
-    evidence_checksum = _sha256(evidence_bytes)
-    (output_dir / f"{EVIDENCE_RECORD_NAME}.sha256").write_bytes(_checksum_bytes(evidence_checksum, evidence_path.name))
-    return {
-        "asset": asset_path.name,
-        "asset_checksum": asset_checksum,
-        "evidence": evidence_path.name,
-        "evidence_checksum": f"sha256:{evidence_checksum}",
-    }
 
 
 def _parser() -> argparse.ArgumentParser:

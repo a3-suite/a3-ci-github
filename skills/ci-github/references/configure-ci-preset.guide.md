@@ -88,19 +88,12 @@ release-publication は gh と sha256sum を使わないため、`CI_GH_VERSION`
 
 ### `.ci/README.md` の責務
 
-`.ci/README.md` は、すべての適用済み project に必須で置く。設定の正本にはせず、
-project 固有差分がある場合は、標準の preset / flow をそのまま採用できない理由と正本への導線を記録する。
-理由は、標準のどの契約・機能・前提が project の要件を満たせないのかが読み取れる粒度で書く。差分がない場合も、
-採用した preset / flow と「project 固有差分なし」を明記する。影響する preset または flow と、
-workflow の実値、adapter descriptor、project policy、`requiredExtension` のうち該当する正本を示す。
-owner、検証手順、撤去条件も記録する。
+`.ci/README.md` は、すべての適用済み project に必須で置く。次のテンプレートに、採用した preset / flow と project 固有差分を記録する。
 
-記載項目は、固定項目、オプション項目、自由記述に分類する。標準からずれない project は固定項目だけで完了とし、
-標準の説明を補足文として繰り返さない。空の項目や未記入のテンプレートを完了扱いにしない。
-
-- 固定項目（必須）: 目的と対象、採用 preset / flow、project 固有差分の有無、標準で成立しない理由（差分がない場合は「なし」）、owner、正本・検証導線、検証証跡、更新・撤去条件。
-- オプション項目（該当時のみ）: 例外経路、配置資産の責務、追加の検証証跡。該当しない項目の見出しは置かない。
-- 自由記述（標準からの差異がある場合のみ）: 追加条件、handoff 先など。正本の decision、停止条件、共有契約、実値、command、workflow 構造を再定義しない。
+- 差分がある場合は、影響する preset / flow を示し、標準のどの契約・機能・前提が project の要件を満たせないのかが読み取れる粒度で理由を書き、該当する正本（workflow の実値、adapter descriptor、project policy、`requiredExtension`、trigger extension、owner adapter）へ追跡できるようにする。
+- 差分がない場合は、差分種別と「標準で成立しない理由」を「なし」とし、固定項目だけで完了とする。標準の説明を繰り返さない。
+- 設定の正本にはしない。実値、command、workflow 構造、decision、停止条件、共有契約を複製しない。
+- 空の項目や未記入のテンプレートを完了扱いにしない。オプション項目は、該当しなければ見出しも置かない。
 
 root `README.md` に platform、artifact、Release flow などの利用者向け事実を記載する場合は、project policy / manifest と照合する。
 root README は利用者向けの入口であり、CI契約の正本にはしない。値が正本と異なる場合はREADMEの補足で済ませず、正本との不一致として扱う。
@@ -140,15 +133,9 @@ trusted CI assets の初期解決は provider profile の canonical state であ
 - 追加条件、handoff 先など:
 ```
 
-差分種別が「なし」以外のときは、「標準で成立しない理由」へ標準では満たせない要件と標準側の制約を書く。
-差分がない場合は「なし」と記入し、標準の説明を繰り返さない。
-
 `例外経路` は `references/ci-workflow-use-cases.reference.yml` の `exceptions` にある exception ID を記録する。
-例外の decision、停止条件、共有契約は正本を参照し、README へ複製しない。trigger extension、
-`requiredExtensions`、owner adapter など既存の拡張も、同じ差分記録から正本へ追跡できるようにする。
 
-実値、command、workflow 構造、停止条件、共有契約を `.ci/README.md` へ複製しない。
-また、差分の記録は canonical workflow の変更を許可しない。placeholder または登録済み trigger extension
+差分の記録は canonical workflow の変更を許可しない。placeholder または登録済み trigger extension
 で表せない変更は、canonical asset または registry の契約として扱う。
 監査では `.ci/README.md` と参照先の正本を照合する。正本が契約に適合している場合は、
 `.ci/README.md` の理由と導線を正本へ追随させる。正本に契約違反がある場合だけ、owner の責務で正本を修正する。
@@ -187,6 +174,7 @@ repository-owned の workflow、runtime、lint rule は検証済み`{ci-github-s
 | `quality-gate-profiles` | `quality-gate-profiles.yml` | runner、profileごとのlanguage profile・toolchain・tool版・標準bundle IDまたは独自descriptor名 | 標準 bundle がない profile の quality adapter |
 | `release-request` | tag request | tag pattern、runner | なし |
 | `release-publication` | request、caller の2 workflow | request handoff、notes handoff、tool versions、`.ci/platform-manifest.yml`、release implementation、quality adapter、言語・製品設定 | 標準Release処理の個別実装は不要。補助assetで owner-adapter を選ぶ場合だけ補助extension |
+| `asset-release-publication` | request、caller の2 workflow（callerの配置先は`release-publication`と共有するため併置しない） | request handoff、notes handoff、runner、公開スキル宣言path、補助assetの選択。品質検査を行う場合だけ language profile、toolchain、tool versions、標準bundle IDまたは独自descriptor名 | 補助assetを選ぶ場合だけ補助extension |
 | `package-publication` | request、caller の2 workflow | runner、tool versions、registry secret、package policy | build と publish extension |
 
 標準導入では、一つの repository に同じプリセットの canonical workflow を一組だけ置く。
@@ -196,43 +184,59 @@ Release は `tag-preparation + manual-publication` を一つの標準 flow と�
 ## 導入手順
 
 1. `ci-github` スキルで用途に対応する標準プリセットを選ぶ。既存の固有実装がある場合は「標準構成からのセットアップ」に従い、必要性と採用方針を利用者と確認する。installerの採否をproject SSOTで確認する。未確定の場合はrepository-auditへ導入判断を委譲し、採否を利用者と確認する。配布する場合は、ci-release-installerスキルの「インストーラをセットアップしたい、またはCIセットアップから委譲された」からセットアップガイドの実施へ委譲し、実装選択・契約ID・製品宣言pathをplan前に確定する。
-2. `references/deploy-ci-assets.guide.md`に従い、exact Release manifestから選択presetの必須閉包をfetchする。本ガイドの導入時runtimeを準備し、製品設定を`--set`で渡してplanを生成する。依頼で許可された範囲の差分を確認し、設定済みcanonical callerを配置する。
-3. apply結果をregistryの選択preset、copyable asset、固定 SHA Action bindingと依存閉包へ照合し、残る `requiredExtensions` を確認する。callerとpin companionの配置は手順2の確認済みplanのapplyだけで行い、固定本数や platform 数から必要ファイルを推測しない。
+2. `references/deploy-ci-assets.guide.md`に従い、exact Release manifestから選択presetの必須閉包をfetchする。`references/validate-ci-preset.guide.md`の「runtime準備」で導入時runtimeをGit管理外に準備し、製品設定を`--set`で渡してplanを生成する。依頼で許可された範囲の差分と競合がないことを確認し、plan digestを明示してapplyで設定済みcanonical callerを配置する。
+3. apply結果をregistryの選択preset、copyable asset、固定 SHA Action bindingと依存閉包へ照合し、残る `requiredExtensions` を確認する。固定本数や platform 数から必要ファイルを推測しない。
 4. 生成済みcallerの標準bundle IDまたは独自descriptor、Releaseとpackageの選択したAction bindingを確認し、残る `requiredExtensions` をproject側に用意する。依存閉包に属する copyable asset は改変しない。installerは手順1で確定した構成の接続を確認し、その後の組立・検証・製品READMEへのインストール手順追記をci-release-installerスキルへ委譲する。セットアップガイドの完了条件に対する実施結果と未確認事項を受け取り、委譲の記載だけで完了扱いにしない。
 5. 配置されたregistryの`workflowAssets`を読み返し、planで確認したdestinationと一致することを確認する。
-6. 生成済みcallerの設定と固定参照を読み返す。calleeのSHAはmanifestの固定参照から、外部Action pinはregistryから自動設定される。consumerが外部provider Actionを直接使う場合だけ、provider CLIのplanがregistryの完全な射影であるpin companionを生成し、許可された作業範囲で差分を確認後にapplyが配置する。companionもcallerと同じ所有権確認・rollbackの対象とし、独自編集しない。job・step・permissions・trust境界・summary経路は直接変更しない。
-7. workflow初期パラメータは手順2の`--set`で確定した生成結果を確認し、必要なVariables、Secrets、実行ごとのworkflow inputを上表の場所に設定する。quality-gate は base の `.ci/ci-assets.lock.json` を採用済み marker とし、workflow 側の flag 設定はない。
-8. 上記テンプレートに基づき `.ci/README.md` を作成または更新し、採用 preset / flow、差分または差分なし、差分がある場合は標準で成立しない理由、owner、正本への導線、検証導線、更新・撤去条件を記録する。
+6. 生成済みcallerの設定と固定参照を読み返し、設定値を確認済みplanの値と照合する。calleeのSHAはmanifestの固定参照から、外部Action pinはregistryから自動設定される。consumerが外部provider Actionを直接使う場合だけ、provider CLIのplanがregistryの完全な射影であるpin companionを生成し、許可された作業範囲で差分を確認後にapplyが配置する。companionもcallerと同じ所有権確認・rollbackの対象とし、独自編集しない。job・step・permissions・trust境界・summary経路は直接変更しない。
+7. 配置したworkflowを検索し、未解決値と設定先を確定する。
+
+   ```bash
+   rg -n '<[a-z0-9-]+>|vars\.|secrets\.|workflow_dispatch:' \
+     "{project-root}/.github/workflows"
+   ```
+
+   今回生成したcallerに`<...>`が残っている場合は停止し、planの入力設定を見直して、配布ガイドの更新・復旧手順に従って再生成する。callerを手動置換して補完しない。必要なVariables、Secrets、実行ごとのworkflow inputは「設定場所」に従って設定する。
+8. 「`.ci/README.md` の責務」に従い、`.ci/README.md` を作成または更新する。
 9. 配布元 revision の full commit SHA と Release tag を確認し、`{ci-github-source-root}/runtime/preset/generate-ci-asset-lock.ts` で `.ci/ci-assets.lock.json` を生成する。導入した版は lock の `releaseTag` で確認でき、`.ci/README.md` には記載しない。生成日時はUTCの分単位に正規化され、版識別には使わない。
 10. CI向けa3-lintルールとactionlintで単一workflowの一般規則を検証する。actionlint 設定は `.github/actionlint.yaml`（project-owned、内容非固定）を registry の `provider.staticValidation` に従って扱う。
 11. `references/validate-ci-preset.guide.md` に従い、canonical workflowとの構造照合と配布同一性を含むpreflightを実行する。
-12. 選択した経路で必要な project-owned adapter と project の契約テストを作業 tree で先に成立させる。導入先では手順2で取得・検証した exact Release の full commit SHA を固定し、lock、preflight、契約テストを確認する。calleeの固定参照は検証済みmanifestから解決する。生成・配置の成功だけで導入先の環境受入を完了扱いにしない。hosted 証拠は前述の default branch 制約に従い、既存の非公開・非書込み検証経路または隔離 staging repository で取得できる範囲だけを記録する。
+12. 選択した経路で必要な project-owned adapter と project の契約テストを作業 tree で先に成立させる。導入先では手順2で取得・検証した exact Release の full commit SHA を固定し、lock、preflight、契約テストを確認する。生成・配置の成功だけで導入先の環境受入を完了扱いにしない。hosted 証拠は前述の default branch 制約に従い、既存の非公開・非書込み検証経路または隔離 staging repository で取得できる範囲だけを記録する。
 
 既存ファイルを暗黙に上書きしない。差分を提示して owner が採用範囲を決めた後に配置し、
 配置後はコピー先を設定の正本として読み返し、preflight時だけregistryのsourceと照合する。
 
-## `quality-gate` の最短導入例
+## 構成別の追加手順
 
-次は、標準 adapter bundle がある Rust、Python、TypeScript に共通する手順である。
-既存の配置先ファイルがある場合は先に差分を確認し、`cp` で上書きしない。
+次の条件に当たる場合だけ、導入手順に加えて該当するガイドを適用する。
 
-主qualityの `jobs.quality.with.jq-version` は、adapterやproject scriptsがjqを使う場合だけexact版を指定し、使わない場合は空文字にする。providerは空値ならjq取得・検証を省略する。必要性はproject ownerが判断し、標準bundle名から自動判定しない。
+| 条件 | 参照 |
+| --- | --- |
+| platform 別検証を追加する、または複数の language profile を検証する | `references/configure-additional-quality.guide.md` |
+| `release-request`、`release-publication`、`asset-release-publication`、`package-publication` を導入する | `references/configure-publication-presets.guide.md` |
+| 旧 `.ci/ci-preset.yml` が残っている | `references/migrate-legacy-ci-preset.guide.md` |
 
-主workflowは薄いcallerを配置する。固有値はplanの`--set`で渡し、生成された`jobs.quality.with`を確認する。共通jobはproviderの `.github/workflows/ci-quality.yml` が実行する。calleeはconsumerのworkflow directoryへコピーしない。入力定義と受渡しはcalleeの `workflow_call.inputs` と `env`、固定参照と利用可能性はregistryの `qualityReusableWorkflow` を参照する。callerに残る `summary` は既存の集約check identityと失敗伝播のために必要であり、共通品質jobを再実装しない。実際のrequired check名の互換性はHostedで受け入れるまで未確認とする。
+## `quality-gate` の設定と確認
 
-1. `assets/registry/ci-script-assets.yml`の`adapterBundles`から、`languageProfiles`が対象言語と一致する
-   entryを選ぶ。主callerでは `delivery: action` のentryのIDを `jobs.quality.with.standard-bundle-id` に対応する生成設定へ渡し、`adapter-descriptor` は空にする。独自descriptor経路では標準IDを空にする。標準bundleをdescriptorとして配置する経路は使用しない。optional／Release品質stepの選択は引き続き `CI_STANDARD_BUNDLE_ID`／`CI_ADAPTER_DESCRIPTOR`。選択契約は `references/ci-adapter-bundles.reference.yml` を参照する。
-   plan前にlanguage profile、toolchain、runner、保護branch、必要なtoolのexact版を選ぶ。選択した言語で使わないuvまたはcargo-auditの版と、主qualityで使わないjqの版は、対応する生成設定へJSON文字列の空値を渡す。
-   標準Rustで依存ポリシー検査（cargo-deny の bans／licenses／sources）を使う場合は、`cargo-deny-version` に0.20.0以上のexact版、`cargo-deny-config-path` にproject root内の既存設定fileを指定する。使わない場合は両方を空値にし、結果は `not-run` として記録される。一方だけの指定は停止する。
+標準 adapter bundle がある Rust、Python、TypeScript に共通する、導入手順への差分である。
 
-2. `references/deploy-ci-assets.guide.md`に従って`quality-gate` presetをfetchする。
-   planに必要なruntimeを、取得済みdistributionの`runtime/preset/`固定依存定義から
-   `references/validate-ci-preset.guide.md`の「runtime準備」で
-   `{project-root}/.a3-skills/ci-github/runtime/`へ準備する。runtimeはGit管理に含めない。
-   その後、製品設定を`--set`で渡してplanを生成し、`create`／`reuse`／`update`と競合なしを
-   確認してから、plan digestを明示してapplyする。
+- 配置するのは薄いcallerだけとする。共通jobはproviderの `.github/workflows/ci-quality.yml` が実行し、calleeはconsumerのworkflow directoryへコピーしない。入力定義と受渡しはcalleeの `workflow_call.inputs` と `env`、固定参照と利用可能性はregistryの `qualityReusableWorkflow` を参照する。標準bundle APIは正式Releaseのexact tagとfull SHAが確認されるまで導入しない。
+- callerに残る `summary` は既存の集約check identityと失敗伝播のために必要であり、共通品質jobを再実装しない。実際のrequired check名の互換性はHostedで受け入れるまで未確認とする。
+- base の `.ci/ci-assets.lock.json` を trusted CI assets の採用済み marker とし、workflow に flag はない。初回導入 PR で head の資産を使う条件は [trusted CI assets bootstrap](references/runner-trust-policy.reference.md#trusted-ci-assets-bootstrap) に従い、merge 後の PR は base 固定で判定する。lock が無く対象資産だけがある base は停止するため、lock を生成してから workflow を更新する。
 
-3. 標準bundleの配置は不要。project設定を検査して参照bindingを確認する場合だけ、`references/deploy-ci-assets.guide.md`の追加取得手順で同一revisionのmaterializerを取得し、準備済みローカルruntimeで実行する。標準経路は外部スキル集合を読まず、`--source-root` を省略する。独自bundleの配置では指定が必要。
+### plan前に決める値
+
+1. `assets/registry/ci-script-assets.yml`の`adapterBundles`から、`languageProfiles`が対象言語と一致するentryを選ぶ。主callerでは `delivery: action` のentryのIDを `jobs.quality.with.standard-bundle-id` に対応する生成設定へ渡し、`adapter-descriptor` は空にする。独自descriptor経路では標準IDを空にする。標準bundleをdescriptorとして配置する経路は使用しない。optional／Release品質stepの選択は引き続き `CI_STANDARD_BUNDLE_ID`／`CI_ADAPTER_DESCRIPTOR`。選択契約は `references/ci-adapter-bundles.reference.yml` を参照する。
+2. language profile、toolchain、runner、保護branch、必要なtoolのexact版を選ぶ。使わないuv、cargo-audit、jqの版は、対応する生成設定へJSON文字列の空値を渡す。
+   - jqはadapterやproject scriptsが使う場合だけ指定する。空値ならproviderは取得・検証を省略する。`asset-release-publication` の `jobs.publish.with.jq-version` も同じ扱いとする。必要性はproject ownerが判断し、標準bundle名から自動判定しない。
+   - 標準Rustで依存ポリシー検査（cargo-deny の bans／licenses／sources）を使う場合は、`cargo-deny-version` に0.20.0以上のexact版、`cargo-deny-config-path` にproject root内の既存設定fileを指定する。使わない場合は両方を空値にし、結果は `not-run` として記録される。一方だけの指定は停止する。
+
+### 配置後の設定と確認
+
+次の1〜3は導入手順9のlock生成より前、4は手順11のpreflight後に行う。
+
+1. 固定標準bundleまたは独自descriptorの `projectSettings` を確認し、project側に不足するファイルまたはコマンドだけを追加する。標準bundleのコマンド自体はproject側で再定義しない。
+2. 標準bundleの配置は不要。project設定を検査して参照bindingを確認する場合だけ、`references/deploy-ci-assets.guide.md`の追加取得手順で同一revisionのmaterializerを取得し、準備済みローカルruntimeで実行する。標準経路は外部スキル集合を読まず、`--source-root` を省略する。独自bundleの配置では指定が必要。
 
    ```bash
    ci_github_local_runtime="{project-root}/.a3-skills/ci-github/runtime"
@@ -244,32 +248,9 @@ Release は `tag-preparation + manual-publication` を一つの標準 flow と�
      --target-root "{project-root}"
    ```
 
-   成功時は `ci.adapter-materializer.v2` のJSONが出力される。標準経路は `files: []` とrepository正本pathとSHA256を含むbindingを返し、consumerへファイルを追加しない。独自配置経路の衝突は従来どおり停止する。
-
-4. 固定標準bundleまたは独自descriptorの `projectSettings` を確認し、project側に不足する
-   ファイルまたはコマンドだけを追加する。標準bundleのコマンド自体はproject側で再定義しない。
-
-5. 配置したworkflowを検索し、未解決値と設定先を確定する。
-
-   ```bash
-   rg -n '<[a-z0-9-]+>|vars\.|secrets\.|workflow_dispatch:' \
-     "{project-root}/.github/workflows"
-   ```
-
-   `<...>`が生成済みcallerに残っている場合は停止する。planの入力設定を見直し、配布ガイドの更新・復旧手順に従って再生成する。callerを手動置換して補完しない。
-   `vars.`はGitHub Variables、`secrets.`はGitHub Secrets、
-   `workflow_dispatch.inputs`は実行ごとの入力として設定する。tool versionを`vars.`へ移さない。
-
-6. 生成済みcallerのlanguage profile、toolchain、必要なtool version、runner、保護branch、標準bundle IDまたは独自descriptor名を確認済みplanの値と照合する。
-   calleeと外部Actionの固定参照は生成時に自動解決される。標準bundle APIは正式Releaseのexact tagとfull SHAが確認されるまで導入しない。
-   trusted CI assets の採用済み marker は base の `.ci/ci-assets.lock.json` であり、workflow に flag はない。
-
-   merge queueを使う場合は`on.merge_group`を空のevent設定として追加する。定期実行を使う場合は
-   `on.schedule`へ一つ以上の非空`cron`を設定する。これ以外のtrigger差分は追加しない。
-
-7. `references/validate-ci-preset.guide.md`に従い、配布元のfull commit SHAでlockを生成してからpreflightを実行する。materializerの成功だけではworkflowの設定完了を意味しない。
-
-8. workflowを手動実行して、PRを作らずに動作を確認する。`{workflow-file}`には、配置した品質callerのfile名をそれぞれ指定する。
+   成功時は `ci.adapter-materializer.v2` のJSONが出力される。標準経路は `files: []` とrepository正本pathとSHA256を含むbindingを返し、consumerへファイルを追加しない。独自配置経路の衝突は停止する。materializerの成功だけではworkflowの設定完了を意味しない。
+3. merge queueを使う場合は`on.merge_group`を空のevent設定として追加する。定期実行を使う場合は`on.schedule`へ一つ以上の非空`cron`を設定する。これ以外のtrigger差分は追加しない。
+4. workflowを手動実行して、PRを作らずに動作を確認する。`{workflow-file}`には、配置した品質callerのfile名をそれぞれ指定する。
 
    ```bash
    gh workflow run "{workflow-file}" --ref "{branch}"
@@ -280,103 +261,6 @@ Release は `tag-preparation + manual-publication` を一つの標準 flow と�
    - trusted CI assetsは、指定したrefのものを使う。
    - 手動実行のcheckは、PRのrequired checkを満たさない。merge可否は`pull_request`の実行で確認する。
 
-### 初回導入と platform 後続導入
-
-trusted PR check は標準で base SHA の trusted CI assets を使用する。base に `.ci/ci-assets.lock.json` が無く、対象資産も無い場合に限り、初回導入として same-repo head の資産と trusted project root を使用する。
-
-1. 初回導入 PR では flag 設定を必要としない。base に marker と資産が無いため、workflow は head で品質検証を実行する。
-2. 初回導入 PR を merge すると base に workflow と lock が入り、以降の PR は base 固定で判定する。
-3. platform 別検証の既存 project への後続導入は、base に `.ci/platform-manifest.yml` と `.ci/quality-platforms.yml` を先に配置して lock を再生成し、その後 platform workflow を導入する。preflight は companion のみの配置を許容し、platform workflow の配置時には companion を要求する。
-4. lock が無い状態で対象資産だけが存在する base は不整合として停止する。lock を生成してから workflow を更新する。
-
-## `quality-gate` に platform 別検証を追加する場合
-
-platform 固有の runtime、artifact、installer の検証が必要な project だけが、次の順で optional asset を導入する。
-
-manifestの作成・追加・変更・削除前に、[OS・版の選定と廃止判断](references/workflow-version-policy.reference.md#os-version-selection)を適用し、対応範囲・代表OS・共通検査・固定粒度の判断を既存の設計またはissueへ残す。
-
-1. `.ci/platform-manifest.yml` に platform を宣言する（`id`、`runner`、`target`）。consumerが選ぶ版付きHosted labelと初回導入時の制約は[runner trust policy](references/runner-trust-policy.reference.md#platform-quality-check)に従う。
-2. `.ci/quality-platforms.yml` に検証する platform の `id` だけを列挙する。manifest に無い id、重複 id は preflight で停止する。 任意の `sharedStandardChecks: true` は、標準Rustのformat/security/dependency-policyについてHOMEとprojectの設定・OS/architecture対象が全runnerで同等と利用projectが確認した場合だけ指定する。未指定/falseは全検査を維持し、trueは信頼済みbaseの宣言だけ有効になる。先頭platformが全検査、残りがnative検査を実行し、全platform成功を要求する。PR headだけの宣言やbootstrapでは省略しない。
-3. 配布ガイドのoptional platform品質の取得手順に従い、callerとcallee検証用資材をfetchし、planにも同じasset選択を渡す。`jobs.platforms.with`に対応する製品設定を`--set`で渡し、確認済みplanのapplyで薄いcallerを配置する。入力定義はproviderの `.github/workflows/ci-quality-platforms.yml`、固定参照・公開状態はregistryの `qualityPlatformsReusableWorkflow` を参照する。calleeはconsumerへコピーしない。platform workflowのみの配置は停止する。companionのみの先行配置は後続導入のために許容する。
-4. lock を再生成し、preflight を通す。
-5. callerの `platform-summary` は `quality-gate-platforms / summary` の固定名で、calleeの失敗・中断・未実施・結果欠落を成功に読み替えない。provider側は期待platformの欠落、docs-only時の対象外記録、matrix結果を集約する。Hostedでcheck名と失敗伝播を受け入れるまで利用可能扱いにしない。
-6. `.ci/README.md` の差分記録に、platform 別検証の採用と platform 選択の正本を残す。
-
-## 複数の language profile を1つの caller で検証する場合
-
-主言語に加えて補助言語の品質検査も必要な project は、`quality-gate` の代わりに `quality-gate-profiles` プリセットを導入する。一つの repository に両方を置かない。
-
-1. profile ごとに、`quality-gate` の主callerと同じ選択（language profile、toolchain、必要なtoolのexact版、標準bundle IDまたは独自descriptor名）を決める。補助言語のlintなど標準bundleに無い検査は、project-owned descriptorで持つ。
-2. 配布ガイドに従い `quality-gate-profiles` プリセットをfetchする。planでは `quality-profiles` に profile ごとのmapの配列を `--set` で渡す。各mapは、calleeの `workflow_call.inputs` のうち `runner` と `docs-only-patterns` を除く全入力をkeyに持ち、主callerと同じく使わない入力は空値にする。`language-profile` と `toolchain-version` は空にできない。`runner` と保護branchは全profileで共通の設定として渡す。
-3. 確認済みplanのapplyで caller を配置し、lock を再生成して preflight を通す。preflight は profile ごとに主callerと同じ品質設定の検証を行い、未知の入力、入力の欠落、空の必須入力、重複したprofileを失敗にする。
-4. caller の `profiles-summary` は `quality-gate-profiles / summary` の固定名で、matrix のいずれかの profile の失敗・中断・未実施を成功に読み替えない。`quality-gate` から移行する場合は required check をこの名前へ登録し直す。Hostedでcheck名と失敗伝播を受け入れるまで利用可能扱いにしない。
-
-## Release・packageプリセットの導入差分
-
-`release-request` は tag variantをfetch→plan→applyで生成・配置し、新しい annotated tag の push から不変 request handoff だけを作成する。共通処理は固定SHAのActionに含まれるため、project wrapperを追加しない。tag解決とhandoff生成はAction内のNode runtimeで実行するため、この経路ではgh・jq・sha256sumの版設定や準備を要求しない。tag event handoff が欠落または失敗した場合は公開を停止し、別経路で補完しない。
-旧 manual variant を配置済みの project は `.github/workflows/release-request.yml` を撤去してから配布同一性 lock を再生成する。
-
-`release-publication` の処理順、入力境界、notes handoff の生成元、caller の検証責務は `references/implement-release-asset-publication-workflow.guide.md` に従う。本ガイドでは、同プリセットの request と caller を配置し、前節の設定場所および「release workflow の project 設定」へ値を割り当てる。
-
-補助Release assetを選択しないprojectは、planの`--set`で`<supplemental-release-asset-enabled>`に対応する生成設定へ
-JSON booleanの`false`、`<supplemental-release-asset-owner-contract>`へJSON文字列`"__unset__"`を渡す。
-`<supplemental-release-asset-implementation>`へは`"owner-adapter"`、
-`<supplemental-release-asset-config-path>`へは`"__unset__"`を渡す。この場合は
-補助adapterを配置せず、assembleは共通のauthorityとconfig snapshotだけを受け取り、補助handoffを
-受け取らない。固定SHAの`ci-config-snapshot`は空値を拒否するため、無効値を空文字へ戻さない。
-
-対応スキルを同梱しないprojectは、planの`--set`で`<release-skills-config-path>`へJSON文字列`"__unset__"`を渡す。
-同梱する場合の値と準備は`references/publish-project-skills.guide.md`に従う。
-補助Release assetとしてinstallerを配布するprojectは、ci-release-installerスキルへセットアップを委譲し、標準runtimeの適用範囲と固有実装の必要性を確認して、製品宣言・manifest・組立・製品READMEへのインストール手順追記を進める。確定した実装選択・契約ID・製品宣言pathをplanの`--set`で渡し、生成済みcallerの補助asset入力と照合する。workflow接続・権限・認証・公開とpreflightはCI側が担当する。
-
-非標準のowner adapterは既定の `owner-adapter` とconfig path `__unset__` を使い、
-`release-supplemental-asset-build-scripts.adapterInterface` を実装する。選択値と契約IDは
-Repository Variable、Secret、ファイル存在から解決しない。両経路ともauthorityに結び付いた
-snapshotの選択だけを使い、既存outputや入力の変更を拒否する。
-
-`release-publication` と `package-publication` はworkflowのコピーだけでは完成しない。registryの
-選択した固定 SHA Action binding、残る`requiredExtensions`、有効な`conditionalExtensions`を
-project固有の契約へ接続し、次を満たしてからpreflightへ進む。
-
-- workflowが参照する正確な配置先にextensionが存在する。
-- Action bindingを選択した処理はActionの公開契約、project-ownedのbuildやpublishはproject側が所有する。
-- write権限を持つjobは検証済みhandoffだけを入力に使う。
-- Variables、Secrets、workflow inputsを同じ値の重複正本にしない。
-
-### release workflow の project 設定
-
-`release-publication` の build 検証は、binary の `--version` 出力を provider の version 検証契約で release version と照合する。次のproject設定をplanの`--set`で渡し、生成済みcallerの初期パラメータと照合する。
-
-- `CI_CARGO_MANIFEST_PATH` / `CI_CARGO_LOCK_PATH`: 検証対象 crate の manifest と lock の path。
-- `CI_RELEASE_BINARY_NAME`: 検証対象の cargo bin 名。
-- `CI_RELEASE_ASSET_PREFIX`: archive と asset 名の接頭辞。
-
-consumer が渡すのは値だけであり、`--version` の出力形式や受理規則は設定しない。受理規則は provider の version 検証契約に従い、出力に release version（または `v`・`V` を1文字付けた版）が独立トークンとして現れることを検証する。導入時に project 側で出力形式を確定する必要はない。
-
-## preflight
-
-配置後は、`references/validate-ci-preset.guide.md`に従い、導入先を対象にpreflightを実行する。
-
-## 旧 manifest からの移行
-
-`.ci/ci-preset.yml` は現行契約では使用しない。自動移行はせず、次の対応で正本へ移す。
-`.ci/ci-assets.lock.json` は設定移行先ではなく配布同一性の検証入力であり、旧フィールドを転記しない。
-workflow初期パラメータへ移す値は、現行templateの設定名と型を確認してplanの`--set`で渡し、生成結果を照合する。
-
-| 旧フィールド | 現行の正本 |
-| --- | --- |
-| `id`、`preset` | registry の canonical destination に配置した workflow |
-| `languageProfile` | workflow 初期パラメータ |
-| `toolchain` | project の version 設定または workflow 初期パラメータ |
-| `adapter`、`adapterBundleDescriptor` | quality workflowの標準bundle選択、または独自descriptor |
-| `providerConfig.workflowFile` | registry の canonical destination |
-| `requiredCallerInputs`、`requiredCallerSecrets` | reusable workflow の `workflow_call` と caller の `with`／`secrets` |
-| `requiredRequestInputs` | request workflow の `workflow_dispatch.inputs` |
-| `requiredAssets`、source declaration | workflow から到達する asset と配置実体 |
-
-同じプリセットの旧 entry が複数ある場合は機械的に統合せず、残す canonical workflow と
-trigger variant を owner が決めてから移行する。
-
 ## 導入の完了
 
 - canonical workflow と到達する asset が配置されている。
@@ -384,15 +268,3 @@ trigger variant を owner が決めてから移行する。
 - preflight と provider の静的検証が成功している。
 - installerの採否が確定している。採用した場合は、installerセットアップガイドの完了条件と実施結果を確認している。未実施・未確認・ブロッカーが残る場合はCIセットアップ全体を完了扱いにしない。非採用の場合は理由を報告する。
 - hosted、権限、secret、remote readback の未確認事項は成功扱いされていない。
-
-package 準備の提供側 workflow、固定参照と公開状態は preset registry の
-`packagePreparationReusableWorkflow` に従う。提供側 workflow は導入先へコピーせず、
-owner の build／publication adapter は維持する。`pending-release` の間は適用しない。
-
-### 共通 Release・Package 公開 workflow の参照
-
-Release・Package 公開 callee は consumer へコピーせず、caller の `jobs.publish.uses` から provider を固定参照する。固定参照と公開状態は preset registry の `releasePublicationReusableWorkflow`／`assetReleasePublicationReusableWorkflow`／`packagePublicationReusableWorkflow`、設定入力は provider の `workflow_call.inputs` を正本とする。設定はplanの`--set`で静的なowner値を渡し、生成されたcallerの`jobs.publish.with`と照合する。Releaseのrequest run IDとPackageの検証済みhandoff identity以外の設定を実行時リクエストから取得しない。`pending-release` の間は導入しない。
-
-旧構成からは既存 callee の設定を caller 入力へ移し、許可された作業範囲で plan の差分確認を経て caller を切り替える。旧 callee の削除は所有と参照がないことを確認して別途承認する。提供元 SHA と consumer の `github.workflow_sha` は別の値であり、control checkout は後者と `github.repository` を使用する。
-
-Packageのregistry secretはcallerの `jobs.publish.secrets` から明示注入し、consumerのowner publisherを呼ぶ。準備calleeの固定参照は `packagePreparationReusableWorkflow` の既存契約を維持する。

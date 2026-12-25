@@ -1,4 +1,5 @@
 import { DiagnosticError, FailureContext } from '../../../runtime/diagnostics/failure.mjs';
+import { publicRequestId } from '../../../runtime/diagnostics/request-id.js';
 export type TagResolution = {
   tagObjectSha: string;
   tagObjectType: 'tag';
@@ -25,8 +26,7 @@ const requireSha = (value: unknown, error: string): string => {
 };
 
 const readJson = async (response: Response, diagnostic: FailureContext): Promise<unknown> => {
-  const requestId = response.headers?.get('x-github-request-id');
-  const comparison = { field: 'github-api-response', expected: 'successful-json-response', observed: response.status, method: 'GET', requestId: requestId && /^[A-Za-z0-9:-]{1,100}$/.test(requestId) ? requestId : 'unavailable' };
+  const comparison = { field: 'github-api-response', expected: 'successful-json-response', observed: response.status, method: 'GET', requestId: publicRequestId(response.headers?.get('x-github-request-id')) };
   diagnostic.details.httpStatus = response.status;
   diagnostic.details.requestId = comparison.requestId;
   if (!response.ok) throw new DiagnosticError(`github-api-http-${response.status}`, { diagnostics: comparison });

@@ -1,40 +1,30 @@
-import { execFile, execFileSync } from 'node:child_process';
-import fs from 'node:fs';
-import { promisify } from 'node:util';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 // Synchronous child processes block the worker, so Vitest's testTimeout cannot interrupt them; bound each call.
 // A timeout means the call regressed: investigate its performance or split it before raising the limit.
 // Single selected test: measured 0.07s; the limit is the 5s floor that absorbs process start-up jitter.
 const spawnTimeoutMs = 5000;
-// Coverage run of every Python suite in one call: measured 18-36s; the limit is about 5x the typical 18s.
-const suiteTimeoutMs = 90000;
-// Each Python suite file runs in its own process, in parallel: measured max 7.7s alone; the limit leaves room for CPU contention.
-const pythonSuiteTimeoutMs = 40000;
-const execFileAsync = promisify(execFile);
+// run_shards.py stops a slow shard itself and names it; this bounds the whole run just below the test's own timeout.
+const runnerTimeoutMs = 110000;
 
 describe('provider installer', () => {
   // evidence_role: supplemental
   // flow_id: provider-installer-runtime-regression
   // test_level: e2e
   describe('common regression', () => {
-    test('executes provider assembly, builders and available native runtime safety regressions', async () => {
+    test('executes provider assembly, builders and available native runtime safety regressions', () => {
       // Arrange
       const directory = fileURLToPath(new URL('.', import.meta.url));
       const python = process.platform === 'win32' ? 'python' : 'python3';
-      // Act
       const coverageOutput = process.env.A3_CI_INSTALLER_COVERAGE_OUTPUT;
-      const suites = fs.readdirSync(directory).filter((name) => /^test_.*\.py$/.test(name)).sort();
-      const results = coverageOutput === undefined
-        ? await Promise.allSettled(suites.map((suite) => execFileAsync(python, ['-m', 'unittest', 'discover', '-s', directory, '-p', suite], { env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' }, encoding: 'utf8', timeout: pythonSuiteTimeoutMs })))
-        : [execFileSync(process.execPath, [fileURLToPath(new URL('../../../tests/coverage-tools/measure-installer-coverage.mjs', import.meta.url)), 'run', coverageOutput], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], timeout: suiteTimeoutMs })];
+      const [command, args] = coverageOutput === undefined
+        ? [python, [`${directory}run_shards.py`]]
+        : [process.execPath, [fileURLToPath(new URL('../../../tests/coverage-tools/measure-installer-coverage.mjs', import.meta.url)), 'run', coverageOutput]];
+      // Act
+      const output = execFileSync(command, args, { env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' }, encoding: 'utf8', timeout: runnerTimeoutMs });
       // Assert
-      expect(suites.length).toBeGreaterThan(0);
-      // execFile reports a timeout only through killed; name it so CPU contention is not read as a regression.
-      const failures = results.flatMap((result, index) => (result.status !== 'rejected' ? [] : [result.reason?.killed
-        ? `${suites[index]}: killed by ${result.reason.signal} after the ${pythonSuiteTimeoutMs}ms timeout\n${result.reason.stderr}`
-        : String(result.reason?.stderr ?? result.reason)]));
-      expect(failures, failures.join('\n')).toEqual([]);
+      expect(output).toMatch(/^Ran \d+ tests in \d+ shards$/m);
     }, 120000);
   });
 });

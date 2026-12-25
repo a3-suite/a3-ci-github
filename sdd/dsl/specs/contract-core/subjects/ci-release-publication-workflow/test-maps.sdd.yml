@@ -74,6 +74,29 @@ test_maps:
           - asset-publication-no-build-job
           - asset-publication-selection-before-authority
       - path: tests/workflow-contracts.test.mjs
+        symbol: workflow-contracts > asset-release-publication-workflow-contract > asset release publication separates request validation from privileged publication
+        partition: ci-asset-release-publication-workflow-canonical-source-available
+        guarantees:
+          - asset-publication-fixed-provider-reference
+          - asset-publication-request-before-publication
+          - asset-publication-authority-before-publication
+          - asset-publication-control-sha-bound
+          - asset-publication-control-head-verified
+          - asset-publication-handoff-before-publication
+          - asset-publication-before-readback
+      - path: tests/workflow-contracts.test.mjs
+        symbol: workflow-contracts > asset-release-publication-workflow-contract > asset release publication removes credentials from the fixed assembly source checkout
+        partition: ci-asset-release-publication-workflow-canonical-source-available
+        guarantees:
+          - asset-publication-assembly-source-credentials-removed
+      - path: tests/workflow-contracts.test.mjs
+        symbol: workflow-contracts > asset-release-publication-workflow-contract > asset release publication workflow declares serialized publication
+        partition: ci-asset-release-publication-workflow-canonical-source-available
+        guarantees:
+          - asset-publication-group-per-repository
+          - asset-publication-in-progress-kept
+          - asset-publication-pending-queued
+      - path: tests/workflow-contracts.test.mjs
         symbol: workflow-contracts > asset-release-publication-workflow-contract > asset release publication blocks on every unsuccessful prerequisite
         partition: ci-asset-release-publication-workflow-canonical-source-available
         guarantees:

@@ -338,16 +338,18 @@ try {
   mkdirSync(failedRules);
   copyFileSync(path.join(repositoryRoot, 'lint-rules/a3-lint/ci_github_workflow_no_a3_cli.lua'), path.join(failedRules, 'rule.lua'));
   const failedTarget = path.join(failedRoot, '.github/workflows/check.yml');
+  // Severity off skips the rule and its required observation, so the rule stays enabled; --fail-on none must not hide the failure.
   for (const [content, reason] of [['jobs: [', 'invalid-syntax'], ['jobs: {}\njobs: {}\n', 'duplicate-key'], ['jobs: &jobs {}\n', 'anchor']]) {
     writeFileSync(failedTarget, content);
     const result = spawnSync(binary, ['lint', failedTarget, '--no-config', '--project-root', failedRoot,
       '--add-rule-set-root', failedRules, '--add-rule-set-lib', path.join(repositoryRoot, 'lint-rules/a3-lint/shared'),
-      '--lang', 'yaml', '--framework', 'any', '--format', 'json', '--fail-on', 'none', '--rule-level', 'ci-github-workflow-no-a3-cli=off'], { encoding: 'utf8' });
+      '--lang', 'yaml', '--framework', 'any', '--format', 'json', '--fail-on', 'none', '--rule-level', 'ci-github-workflow-no-a3-cli=warn'], { encoding: 'utf8' });
     const report = JSON.parse(result.stdout);
-    assert.equal(result.status, 2);
-    assert.equal(report.command_outcome.kind, 'phase_error');
+    assert.equal(result.status, 1);
+    assert.equal(report.command_outcome.kind, 'runtime_error');
     assert.equal(report.command_outcome.classification, 'runtime-precondition-failure');
-    assert.ok(report.phase_error.message.includes(reason));
+    assert.deepEqual(report.runtime_errors.map((entry) => [entry.kind, entry.rule_id]), [['observation_unavailable', 'ci-github-workflow-no-a3-cli']]);
+    assert.ok(report.runtime_errors[0].message.includes(`reason=${reason}`));
   }
   const guideRoot = path.join(temporaryRoot, 'public-guide');
   mkdirSync(path.join(guideRoot, '.github/workflows'), { recursive: true });

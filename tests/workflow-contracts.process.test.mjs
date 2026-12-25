@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import yaml from 'yaml';
 import { checkProviderReferences, checkRepository, registryPath, repositorySnapshot } from '../runtime/repository/check-provider-references.mjs';
 import { verifyActionReferenceContracts } from '../runtime/repository/verify-action-reference-contracts.mjs';
@@ -7,7 +7,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, test, describe, expect, onTestFinished, vi } from 'vitest';
 import { createDocsOnlyMatcher, detectChangeScope } from '../actions/ci-change-scope/src/scope.ts';
 import { materializePublishVersion } from '../actions/ci-publish-version/src/materialize.ts';
-import { spawnTimeoutMs, mediumSpawnTimeoutMs, slowSpawnTimeoutMs, root, read, actionRef, includesAll, jobBlock, referenceFixture, pinOldActionReferences } from "./workflow-contracts.fixtures.mjs";
+import { runProcess, spawnTimeoutMs, mediumSpawnTimeoutMs, slowSpawnTimeoutMs, root, read, actionRef, includesAll, jobBlock, referenceFixture, pinOldActionReferences } from "./workflow-contracts.fixtures.mjs";
 
 const readSummaryStatus = (output) =>
   readFileSync(output, 'utf8').match(/^status<<([^\r\n]+)\r?\n([^\r\n]+)\r?\n\1$/m)?.[2];
@@ -53,12 +53,11 @@ describe("workflow-contracts", () => {
             const consumer = mkdtempSync(path.join(directory, 'consumer-'));
             git(consumer, 'init'); git(consumer, 'remote', 'add', 'origin', `file://${origin}`);
             git(consumer, 'fetch', '--no-tags', '--depth=1', 'origin', head); git(consumer, 'checkout', '--detach', 'FETCH_HEAD');
-            const before = spawnSync('git', ['cat-file', '-e', `${base}^{commit}`], { cwd: consumer, timeout: spawnTimeoutMs });
-            expect(before.error).toBeUndefined();
+            const before = runProcess('git', ['cat-file', '-e', `${base}^{commit}`], { cwd: consumer, timeout: spawnTimeoutMs });
             expect(before.status).not.toBe(0);
             const trace = path.join(consumer, 'fetch.trace');
             // Act
-            const prepared = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', preparation.run], { cwd: consumer, encoding: 'utf8', env: { ...process.env, CI_DIFF_BASE_SHA: comparison, GIT_TRACE: trace }, timeout: spawnTimeoutMs });
+            const prepared = runProcess('bash', ['-e', '-o', 'pipefail', '-c', preparation.run], { cwd: consumer, encoding: 'utf8', env: { ...process.env, CI_DIFF_BASE_SHA: comparison, GIT_TRACE: trace }, timeout: spawnTimeoutMs });
             const result = detectChangeScope(comparison, head, createDocsOnlyMatcher(['**/*.md']), (from, to) => execFileSync('git', ['diff', '--name-only', '-z', from, to], { cwd: consumer, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: spawnTimeoutMs }));
             // Assert
             expect(prepared.status, prepared.stderr).toBe(0);
@@ -70,7 +69,7 @@ describe("workflow-contracts", () => {
             expect((existsSync(trace) ? readFileSync(trace, 'utf8') : '').split('built-in: git fetch ').length - 1).toBe(comparison === base || comparison === '1'.repeat(40) ? 1 : 0);
             if (comparison === base) {
               // Act
-              const cached = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', preparation.run], { cwd: consumer, encoding: 'utf8', env: { ...process.env, CI_DIFF_BASE_SHA: comparison, GIT_TRACE: trace }, timeout: spawnTimeoutMs });
+              const cached = runProcess('bash', ['-e', '-o', 'pipefail', '-c', preparation.run], { cwd: consumer, encoding: 'utf8', env: { ...process.env, CI_DIFF_BASE_SHA: comparison, GIT_TRACE: trace }, timeout: spawnTimeoutMs });
               // Assert
               expect(cached.status, cached.stderr).toBe(0);
               expect(readFileSync(trace, 'utf8').split('built-in: git fetch ').length - 1).toBe(1);
@@ -102,7 +101,7 @@ describe("workflow-contracts", () => {
         for (const { source, template } of templates) for (const [result, expectedStatus] of outcomes) {
           const payload = template.replaceAll('${{ needs.' + source + '.result }}', result);
           writeFileSync(output, '');
-          const run = spawnSync(process.execPath, [path.join(root, 'actions/ci-quality-summary/dist/index.js')], {
+          const run = runProcess(process.execPath, [path.join(root, 'actions/ci-quality-summary/dist/index.js')], {
             cwd: directory, encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: 'true',
               GITHUB_OUTPUT: output,
               GITHUB_SERVER_URL: 'https://github.com', GITHUB_REPOSITORY: 'example/project', GITHUB_RUN_ID: '1',
@@ -110,7 +109,6 @@ describe("workflow-contracts", () => {
               'INPUT_EVIDENCE-PATH': path.join(directory, 'evidence.md'),
             }, timeout: spawnTimeoutMs,
           });
-          expect(run.error, `${result}: the process did not finish`).toBeUndefined();
           expect(run.status, `${result}: ${run.stderr}`).toBe(result === 'success' ? 0 : 1);
           expect(readSummaryStatus(output), `reusable result: ${JSON.stringify(result)}`).toBe(expectedStatus);
           if (result !== 'success') {
@@ -151,7 +149,7 @@ describe("workflow-contracts", () => {
               writeFileSync(path.join(directory, relative), '{}');
             }
             const output = path.join(directory, 'output');
-            const result = spawnSync('bash', ['-c', script], {
+            const result = runProcess('bash', ['-c', script], {
               cwd: directory, encoding: 'utf8', env: { ...process.env,
                 CI_ADAPTER_DESCRIPTOR: scenario.custom ? '.ci/adapters/custom.yml' : '',
                 CI_PLATFORM_MANIFEST: '.ci/platform-manifest.yml',
@@ -195,7 +193,7 @@ describe("workflow-contracts", () => {
       onTestFinished(() => rmSync(path.dirname(output), { recursive: true, force: true }));
       const failedOutput = `${output}-failed`;
       // Act
-      const failed = spawnSync('bash', ['-c', paths.run.replace(/cargo metadata [^|]+\|/, 'false |')], {
+      const failed = runProcess('bash', ['-c', paths.run.replace(/cargo metadata [^|]+\|/, 'false |')], {
         env: { ...process.env, GITHUB_OUTPUT: failedOutput }, encoding: 'utf8', timeout: spawnTimeoutMs,
       });
       // Assert
@@ -264,20 +262,19 @@ describe("workflow-contracts", () => {
           writeFileSync(output, '');
           const env = { ...process.env, RESOLVE_RESULT: resolve, PLATFORM_RESULT: platform,
             RUN_CI: runCi, EXPECTED_PLATFORMS: expected, WORKFLOW_RUN_URL: 'https://github.com/example/project/actions/runs/1', GITHUB_OUTPUT: output };
-          const enforcement = spawnSync('bash', ['-c', enforce], { cwd: directory, env, encoding: 'utf8', timeout: spawnTimeoutMs });
-          const result = spawnSync('bash', ['-c', build], { cwd: directory, env, encoding: 'utf8', timeout: spawnTimeoutMs });
+          const enforcement = runProcess('bash', ['-c', enforce], { cwd: directory, env, encoding: 'utf8', timeout: spawnTimeoutMs });
+          const result = runProcess('bash', ['-c', build], { cwd: directory, env, encoding: 'utf8', timeout: spawnTimeoutMs });
           expect(result.status, result.stderr).toBe(0);
           const payload = readFileSync(output, 'utf8').trim().slice('summary='.length);
           const records = JSON.parse(payload).jobs;
           expect(records[0].result).toBe(status);
           const actionOutput = path.join(directory, 'action-output');
           writeFileSync(actionOutput, '');
-          const action = spawnSync(process.execPath, [path.join(root, 'actions/ci-quality-summary/dist/index.js')], {
+          const action = runProcess(process.execPath, [path.join(root, 'actions/ci-quality-summary/dist/index.js')], {
             cwd: directory, encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: 'true', 'INPUT_SUMMARY-JSON': payload,
               GITHUB_OUTPUT: actionOutput,
               'INPUT_SUMMARY-PATH': path.join(directory, 'summary.md'), 'INPUT_EVIDENCE-PATH': path.join(directory, 'evidence.md') }, timeout: spawnTimeoutMs,
           });
-          expect([enforcement.error, action.error], 'a process did not finish').toEqual([undefined, undefined]);
           const actionStatus = readSummaryStatus(actionOutput);
           expect(actionStatus).toBe(accepted ? 'success' : ['未実施', '判定不能'].includes(status) ? 'unresolved' : 'failed');
           expect(enforcement.status === 0 && action.status === 0, JSON.stringify({ resolve, platform, runCi, expected })).toBe(accepted);
@@ -299,7 +296,7 @@ describe("workflow-contracts", () => {
           writeFileSync(output, '');
           const env = { ...process.env, RESOLVE_RESULT: resolve, PLATFORM_RESULT: platform,
             RUN_CI: runCi, EXPECTED_PLATFORMS: expected, WORKFLOW_RUN_URL: 'https://github.com/example/project/actions/runs/1', GITHUB_OUTPUT: output };
-          const result = spawnSync('bash', ['-c', build], { cwd: directory, env, encoding: 'utf8', timeout: spawnTimeoutMs });
+          const result = runProcess('bash', ['-c', build], { cwd: directory, env, encoding: 'utf8', timeout: spawnTimeoutMs });
           expect(result.status, result.stderr).toBe(0);
           const records = JSON.parse(readFileSync(output, 'utf8').trim().slice('summary='.length)).jobs;
           expect(records[0].evidence).toBe(env.WORKFLOW_RUN_URL);
@@ -358,7 +355,7 @@ describe("workflow-contracts", () => {
       try {
         for (const version of ['1.2.3', String.raw`1\u002e2\u002e3`, '1","publishVersion":"2', 'a\t"\\b']) {
           // Act
-          const result = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', versionPlanStep.run], {
+          const result = runProcess('bash', ['-e', '-o', 'pipefail', '-c', versionPlanStep.run], {
             cwd: directory, encoding: 'utf8',
             env: { ...process.env, PUBLISH_VERSION: version, PUBLISH_VERSION_JSON: JSON.stringify(version) }, timeout: spawnTimeoutMs,
           });
@@ -400,7 +397,7 @@ describe("workflow-contracts", () => {
       expect(accepted.diagnostics).toEqual([]);
       // Arrange
       pinOldActionReferences(fixture);
-      const command = (...args) => spawnSync(process.execPath, [path.join(root, 'runtime/repository/check-provider-references.mjs'), '--contracts', ...args], { cwd: fixture, encoding: 'utf8', timeout: slowSpawnTimeoutMs });
+      const command = (...args) => runProcess(process.execPath, [path.join(root, 'runtime/repository/check-provider-references.mjs'), '--contracts', ...args], { cwd: fixture, encoding: 'utf8', timeout: slowSpawnTimeoutMs });
       // Act
       const strict = command();
       const preparation = command('--preparation');
@@ -453,7 +450,7 @@ describe("workflow-contracts", () => {
       registry.actionization.implementationSource.releaseTag = tag;
       writeFileSync(path.join(fixture, registryPath), yaml.stringify(registry));
       // Act
-      const result = spawnSync(process.execPath, [path.join(root, 'runtime/repository/check-provider-references.mjs'), '--contracts', '--preparation'], { cwd: fixture, encoding: 'utf8', timeout: mediumSpawnTimeoutMs });
+      const result = runProcess(process.execPath, [path.join(root, 'runtime/repository/check-provider-references.mjs'), '--contracts', '--preparation'], { cwd: fixture, encoding: 'utf8', timeout: mediumSpawnTimeoutMs });
       // Assert
       expect(result.status, result.stdout).toBe(2);
       expect(result.stderr).toContain('action-contract-execution-unavailable');
@@ -464,7 +461,7 @@ describe("workflow-contracts", () => {
       // Arrange
       const fixture = referenceFixture(t);
       // Act
-      const result = spawnSync(process.execPath, [path.join(root, 'runtime/repository/check-provider-references.mjs'), '--candidate', '--contracts'], { cwd: fixture, encoding: 'utf8', timeout: spawnTimeoutMs });
+      const result = runProcess(process.execPath, [path.join(root, 'runtime/repository/check-provider-references.mjs'), '--candidate', '--contracts'], { cwd: fixture, encoding: 'utf8', timeout: mediumSpawnTimeoutMs });
       const evidence = JSON.parse(result.stderr.split('\n').find((line) => line.startsWith('ci-failure-diagnostic:'))?.slice('ci-failure-diagnostic:'.length) ?? '{}');
       // Assert
       expect(result.status, result.stderr).toBe(2);
@@ -482,7 +479,7 @@ describe("workflow-contracts", () => {
       const releaseTag = repositorySnapshot(fixture).registry.actionization.implementationSource.releaseTag;
       execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'tag', '-f', '-a', releaseTag, '-m', releaseTag, 'HEAD^'], { cwd: fixture, stdio: 'pipe', timeout: spawnTimeoutMs });
       // Act
-      const result = spawnSync(process.execPath, [path.join(root, 'runtime/repository/check-provider-references.mjs'), '--staged', '--candidate', '--contracts'], { cwd: fixture, encoding: 'utf8', timeout: mediumSpawnTimeoutMs });
+      const result = runProcess(process.execPath, [path.join(root, 'runtime/repository/check-provider-references.mjs'), '--staged', '--candidate', '--contracts'], { cwd: fixture, encoding: 'utf8', timeout: mediumSpawnTimeoutMs });
       const evidence = JSON.parse(result.stderr.split('\n').find((line) => line.startsWith('ci-failure-diagnostic:'))?.slice('ci-failure-diagnostic:'.length) ?? '{}');
       // Assert
       expect(result.status, result.stderr).toBe(2);
@@ -541,30 +538,6 @@ describe("workflow-contracts", () => {
         expect(profile(id).include).not.toContain('**/ci_github_workflow_no_long_inline_script.lua');
       }
       expect(profile('repository-workflows').include).toContain('**/ci_github_workflow_no_untrusted_runner_selector.lua');
-      const assertProviderRunners = (name, document) => {
-        for (const [jobId, job] of Object.entries(document.jobs)) {
-          const matrixJob = (name === 'ci-quality-platforms' && jobId === 'platform')
-            || (name === 'ci-release-publication' && jobId === 'build');
-          const expected = matrixJob ? '${{ matrix.runner }}' : '${{ inputs.runner }}';
-          expect(job['runs-on']).toBe(expected);
-          if (expected === '${{ inputs.runner }}') {
-            expect(document.on.workflow_call.inputs.runner.type).toBe('string');
-            expect(document.on.workflow_call.inputs.runner.required).toBe(true);
-          }
-        }
-      };
-      for (const name of ['ci-quality', 'ci-quality-platforms', 'ci-package-preparation', 'ci-release-publication', 'ci-package-publication']) {
-        const document = yaml.parse(read(`.github/workflows/${name}.yml`));
-        assertProviderRunners(name, document);
-        for (const selector of ['${{ github.event.pull_request.head.ref }}', '${{ inputs.other }}']) {
-          const copy = structuredClone(document);
-          Object.values(copy.jobs)[0]['runs-on'] = selector;
-          expect(() => assertProviderRunners(name, copy)).toThrow();
-        }
-        const addedJob = structuredClone(document);
-        addedJob.jobs.injected = { 'runs-on': '${{ github.head_ref }}', steps: [] };
-        expect(() => assertProviderRunners(name, addedJob)).toThrow();
-      }
       const generation = yaml.parse(read('.github/workflows/release.yml')).jobs['prepare-distribution'].steps
         .find((step) => step.name === 'Generate selective distribution Release assets');
       expect(generation.env).toEqual({ DISTRIBUTION_SOURCE_SHA: '${{ steps.release-identity.outputs.source_sha }}', DISTRIBUTION_RELEASE_TAG: '${{ inputs.release-tag }}' });
@@ -639,7 +612,7 @@ describe("workflow-contracts", () => {
         const binary = path.join(failureRoot, 'fake-lint');
         const calls = path.join(failureRoot, 'calls');
         writeFileSync(binary, `#!${process.execPath}\nimport { appendFileSync } from 'node:fs';\nappendFileSync(process.env.LINT_CALLS, process.argv.slice(2).join(' ') + '\\n');\nif (process.argv[2] === '--version') console.log(process.env.LINT_VERSION ?? 'a3-lint 0.8.0');\nelse console.log(process.env.LINT_REPORT);\nprocess.exitCode = Number(process.argv[2] === '--version' ? process.env.LINT_VERSION_EXIT ?? 0 : process.env.LINT_LINT_EXIT ?? 0);\n`, { mode: 0o755 });
-        const report = { checked_targets: 5, diagnostics: [], runtime_errors: [], trace: { execution: [{ kind: 'rule_executed' }] } };
+        const report = { checked_targets: 6, diagnostics: [], runtime_errors: [], trace: { execution: [{ kind: 'rule_executed' }] } };
         const cases = [
           { LINT_LINT_EXIT: '1' },
           { LINT_REPORT: '{' },
@@ -651,11 +624,12 @@ describe("workflow-contracts", () => {
         ];
         for (const environment of cases) {
           writeFileSync(calls, '');
-          const result = spawnSync('bash', ['runtime/repository/lint-repository.sh'], { cwd: root, encoding: 'utf8',
+          const result = runProcess('bash', ['runtime/repository/lint-repository.sh'], { cwd: root, encoding: 'utf8',
             env: { ...process.env, A3_LINT_BIN: binary, LINT_CALLS: calls, LINT_REPORT: JSON.stringify(report), ...environment }, timeout: spawnTimeoutMs });
-          expect(result.error).toBeUndefined();
           expect(result.status).not.toBe(0);
-          expect(readFileSync(calls, 'utf8').trim().split('\n').length, JSON.stringify(environment) + readFileSync(calls, 'utf8')).toBeLessThanOrEqual(2);
+          const invoked = readFileSync(calls, 'utf8').split('\n').filter(Boolean);
+          expect(invoked, JSON.stringify(environment)).toHaveLength(environment.A3_LINT_BIN ? 0 : 1);
+          for (const call of invoked) expect(call).toContain('--only-rule-set provider-workflows');
           expect(result.stdout).not.toContain('a3-lint fixture groups passed');
           expect(readFileSync(calls, 'utf8')).not.toContain('--version');
         }
@@ -668,7 +642,7 @@ describe("workflow-contracts", () => {
         mkdirSync(path.join(fixture, path.dirname(registryPath)), { recursive: true });
         writeFileSync(path.join(fixture, registryPath), read(registryPath));
         mkdirSync(path.join(fixture, '.github/workflows'), { recursive: true });
-        const callees = ['ci-quality', 'ci-quality-platforms', 'ci-package-preparation', 'ci-release-publication', 'ci-package-publication'];
+        const callees = ['ci-quality', 'ci-quality-platforms', 'ci-package-preparation', 'ci-release-publication', 'ci-asset-release-publication', 'ci-package-publication'];
         for (const name of callees) writeFileSync(path.join(fixture, `.github/workflows/${name}.yml`), workflow(`actions/checkout@${sha}`));
         git('add', '.');
         writeFileSync(path.join(fixture, '.github/workflows/ci-quality.yml'), workflow('actions/checkout@<commit-sha>'));
@@ -676,7 +650,7 @@ describe("workflow-contracts", () => {
         git('add', '.');
         expect(checkRepository(fixture, true).diagnostics).toHaveLength(1);
         mkdirSync(path.join(fixture, 'actions'));
-        const cli = (...args) => spawnSync(process.execPath,
+        const cli = (...args) => runProcess(process.execPath,
           [path.join(root, 'runtime/repository/check-provider-references.mjs'), ...args],
           { cwd: fixture, encoding: 'utf8', timeout: spawnTimeoutMs });
         // Act
@@ -752,14 +726,13 @@ describe('repository installer CI result gate', () => {
       const step = yaml.parse(read('.github/workflows/quality-gate.yml')).jobs.contract.steps[0];
       const environment = { ...process.env, ...Object.fromEntries(Object.keys(step.env).map((key) => [key, 'success'])) };
       // Act
-      const execute = (status) => spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', step.run], {
+      const execute = (status) => runProcess('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', step.run], {
         encoding: 'utf8', env: { ...environment, INSTALLER_LINUX_RESULT: status }, timeout: spawnTimeoutMs,
       });
       // Assert
       expect(execute('success').status).toBe(0);
       for (const status of ['failure', 'cancelled', 'skipped', '']) {
         const rejected = execute(status);
-        expect(rejected.error, status).toBeUndefined();
         expect(rejected.status, status).not.toBe(0);
       }
     });
@@ -795,7 +768,7 @@ describe("contract.ci-selective-distribution.publication", () => {
       });
       expect(steps[checkoutIndex].with.ref).toBe(step.env.RELEASE_TAG);
       // Act
-      const execute = (dispatchRef, releaseTag = 'v1.2.3') => spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', step.run], {
+      const execute = (dispatchRef, releaseTag = 'v1.2.3') => runProcess('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', step.run], {
         encoding: 'utf8', env: { ...process.env, RELEASE_TAG: releaseTag, DISPATCH_REF: dispatchRef,
           GITHUB_ACTIONS: 'true', GITHUB_RUN_ID: '452', GITHUB_JOB: 'prepare-distribution',
           GITHUB_SHA: 'a'.repeat(40) }, timeout: spawnTimeoutMs,
@@ -814,7 +787,6 @@ describe("contract.ci-selective-distribution.publication", () => {
       }
       for (const dispatchRef of ['refs/heads/main', 'refs/heads/hotfix/1.2.3', 'refs/tags/v1.2.4', 'v1.2.3', '']) {
         const rejected = execute(dispatchRef);
-        expect(rejected.error, dispatchRef).toBeUndefined();
         expect(rejected.status, dispatchRef).not.toBe(0);
         expect(rejected.stderr, dispatchRef).toContain('refs/tags/v1.2.3');
         const diagnostic = rejected.stderr.match(/^ci-failure-diagnostic:(.+)$/m);

@@ -1,6 +1,6 @@
 import { DiagnosticError } from '../diagnostics/failure.mjs';
 import { createHash, randomUUID } from 'node:crypto';
-import { lstat, open, readFile, rename, rm } from 'node:fs/promises';
+import { lstat, mkdtemp, open, readFile, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 
 export type FetchAsset = (url: string) => Promise<Buffer>;
@@ -61,6 +61,28 @@ export async function downloadVerifiedAsset(request: VerifiedAssetRequest): Prom
   const expected = selectChecksumDigest(manifest.toString('utf8'), asset, failurePrefix);
   verifySha256(content, expected, asset, failurePrefix);
   return content;
+}
+
+// The installer places files under the new directory; a failed placement removes the whole directory.
+export async function installInTemporaryDirectory(
+  tempRoot: string,
+  prefix: string,
+  failurePrefix: string,
+  install: (directory: string) => Promise<string>,
+): Promise<string> {
+  let directory: string;
+  try {
+    directory = await mkdtemp(path.join(tempRoot, prefix));
+  } catch (error) {
+    throw new DiagnosticError(`${failurePrefix}: install failed`, { cause: error, diagnostics: { stage: 'install-directory', field: 'RUNNER_TEMP', expected: 'writable-directory', observed: 'create-failed' } });
+  }
+  try {
+    return await install(directory);
+  } catch (error) {
+    let rollback = 'removed';
+    try { await rm(directory, { recursive: true, force: true }); } catch { rollback = 'cleanup-failed'; }
+    throw new DiagnosticError(`${failurePrefix}: install failed`, { cause: error, diagnostics: { stage: 'asset-install', field: 'installed-tool', expected: 'usable-file', observed: 'install-failed', rollback } });
+  }
 }
 
 // A failed PATH export leaves the runner handoff unchanged. Its write state records install cleanup.
