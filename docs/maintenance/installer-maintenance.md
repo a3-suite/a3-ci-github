@@ -15,7 +15,7 @@ installer はこのリポジトリの機能として保守します。公開仕�
 
 公開例を入力にするテストは配布資産の検証として扱います。現在の native manifest template は builder・runtime・Action の共通回帰でも利用し、別の内部fixtureへ同じ定義を複製しません。内部専用の値・障害注入はテスト側で作ります。
 
-公開ガイド・サンプルを変更するときは、[宣言とインストール先の標準配置](../../skills/ci-release-installer/references/define-installer.guide.md#製品宣言の標準配置)、[製品READMEの記載範囲](../../skills/ci-release-installer/references/use-standard-installer.guide.md#製品readmeへのインストール手順追記)、[標準比較の完了チェック](../../skills/ci-release-installer/references/audit-installer-compliance.guide.md#標準比較の完了チェック)との参照整合を確認します。CI監査はinstaller ownerの返却結果を受け取り、同じ判断規則をCI側に複製しません。
+公開ガイド・サンプルを変更するときは、[宣言とインストール先の標準配置](../../skills/ci-release-installer/references/installer-manifest-contract.reference.md#製品宣言の標準配置)、[製品READMEの記載範囲](../../skills/ci-release-installer/references/use-standard-installer.guide.md#製品readmeへのインストール手順追記)、[標準比較の完了チェック](../../skills/ci-release-installer/references/audit-installer-compliance.guide.md#標準比較の完了チェック)との参照整合を確認します。CI監査はinstaller ownerの返却結果を受け取り、同じ判断規則をCI側に複製しません。
 
 ## 実装方式
 

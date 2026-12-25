@@ -26,6 +26,7 @@ __pycache__/
 **/tests/tmp/
 **/coverage/
 **/.nyc_output/
+/.vitest/
 
 # エージェントが出力するログ・レポートの証跡
 /logs/
