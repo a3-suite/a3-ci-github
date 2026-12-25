@@ -30,10 +30,15 @@ CIで組み立ててReleaseへ公開するインストーラが、GitHub 管理�
 ### インストーラを作成・修正したい
 - 実装前にuse case契約で標準runtimeの適用範囲を確認する。適用できる場合は製品宣言だけを作り、提供元の固定runtimeへ委譲する。
 - 既存インストーラがある場合も、共通契約と適用可能なテンプレートに沿う汎用インストーラへ変更できるかを先に検討する。
+- 標準runtimeでは満たせない製品要件がある場合だけ、「標準runtimeで満たせないインストーラを設計・修正したい」へ進む。
+- 成果物: インストーラセットアップガイドの「完了とCI側への引き渡し」を満たす、標準runtimeへ委譲する製品宣言。標準runtimeで満たせない場合は、その製品要件と根拠
+- 参照: references/installer-use-case-contract.reference.yml
+- 参照: references/use-standard-installer.guide.md
+
+### 標準runtimeで満たせないインストーラを設計・修正したい
 - 対象環境へ収束させる最小責務を決める。
 - 入力固定、staging、切替、rollback、データ保護、検証を順に設計する。
-- 成果物: インストーラ作成ガイドの「完了確認」の適用項目を満たす、標準runtimeへ委譲する製品宣言、または設計・実装したインストーラ
-- 参照: references/installer-use-case-contract.reference.yml
+- 成果物: インストーラ作成ガイドの「完了確認」の適用項目を満たす、設計・実装したインストーラ
 - 参照: references/define-installer.guide.md
 
 ### runtime / package ecosystem overlay を整理したい

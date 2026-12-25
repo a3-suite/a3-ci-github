@@ -15,7 +15,6 @@
 - rollback は失敗 phase と変更済み resource から導出した rollback plan として扱い、activation、service、process、shared asset、state、data restore を1つの処理に混ぜない。
 - audit log は実行履歴、install state は現在状態として分ける。
 - `external-orchestrated` の検証済み release 引き渡しは handoff state とし、現在状態の install state とは分ける。
-- dry-run は同じ検証経路を通し、managed root、handoff state、activation state、service、install state の永続変更を抑止する。
 
 ## 状態一覧
 | 状態 | 目的 | 許可される主な操作 | 失敗時に残してよい状態 |
@@ -50,11 +49,8 @@
 - rollback plan は、失敗時に「何を戻すか」だけでなく「何を戻さないか」と「戻せなかった場合に何を報告するか」を固定する。
 - rollback plan は `switch`、`health`、`record` など commit phase の前に、変更する可能性がある resource と復元方法を対応付けておく。
 - finalize / cleanup は rollback plan を順に実行するだけにし、実行時に新しい rollback 判断を増やさない。
-- rollback plan に含める resource は、少なくとも activation state、service manager state、process state、verified placement asset、shared asset、install state / handoff state、audit result を分ける。
-- data restore は標準 rollback plan に含めず、project SSOT または backup / restore 契約が明示した場合だけ別 plan として扱う。
+- rollback plan は、少なくとも次の表の resource ごとに分け、表の責務に従う。
 - rollback plan の実行順は、試行 release の停止、activation state 復元、service manager 復元、必要な場合の前 release 起動、state / audit の失敗記録、temporary cleanup の順を基本にする。
-- shared asset は artifact と同じ activation state ではない。前 release が共有資産を必要とする場合は、backup から戻す、検証済み資産を維持する、または operator 判断へ渡す条件を plan に明示する。
-- install state / handoff state の書き込み失敗は成功扱いにせず、activation state を復元できる場合だけ rollback plan で戻す。復元できない場合は状態不明または復元失敗として報告する。
 
 | resource | rollback plan の責務 | 標準でやらないこと |
 | --- | --- | --- |
@@ -62,10 +58,10 @@
 | service manager state | unit file、enable 状態、reload / restart の戻しを扱う | runtime script の PID / restart 意味を再定義しない |
 | process state | 試行 release を止め、必要なら前 release を起動する | 起動成功を install state 成功の代替にしない |
 | verified placement asset | 検証済み staging / release file の残存可否を決める | checksum 未検証資材を稼働対象へ戻さない |
-| shared asset | backup から戻すか、検証済み資産を維持するか、operator 判断へ渡す | 前 release との互換性を未確認のまま成功扱いにしない |
-| install state / handoff state | 成功 state を書かない、または復元失敗を報告する | audit log を現在状態の代替にしない |
+| shared asset | activation state とは分けて扱う。前 release が必要とする場合に、backup から戻す、検証済み資産を維持する、operator 判断へ渡すのどれにするかの条件を明示する | 前 release との互換性を未確認のまま成功扱いにしない |
+| install state / handoff state | 成功 state を書かない。書き込みに失敗した場合は、復元できるときだけ activation state を戻し、できないときは状態不明または復元失敗を報告する | audit log を現在状態の代替にしない |
 | audit result | failure、rollback failed、audit warning を記録する | audit result 失敗だけを理由に verified install を巻き戻さない |
-| data / secret | 変更しない。必要なら別契約の restore plan へ委譲する | installer 標準 rollback に DB restore や secret 再発行を含めない |
+| data / secret | 変更しない。project SSOT または backup / restore 契約が明示した場合だけ、別の restore plan へ委譲する | installer 標準 rollback に DB restore や secret 再発行を含めない |
 
 ## activation strategy 別の switch
 | activation strategy | switch phase の責務 | health / rollback の扱い |
@@ -90,8 +86,8 @@
 - `external-orchestrated` の `repair` は handoff artifact または handoff state の修復に限定し、現在 install state、activation state、service を更新しない。
 
 ### dry-run
-- request parse、manifest validation、runtime check、managed root check、permission check、fetch、verify を通常実行と同じ基準で行ってよい。
-- placement target、handoff state、activation state、service、install state を変更しない。
+- request parse、manifest validation、runtime check、managed root check、permission check、fetch、verify を、通常実行と同じ経路と基準で行う。
+- 変更してよい対象は「operation mode 副作用可否」の表に従う。placement target も変更しない。
 - audit log 追記は project policy で許可された場合だけ行い、記録しても dry-run result に限定する。
 
 ## operation mode 副作用可否
