@@ -714,8 +714,9 @@ describe("contract.ci-selective-distribution.delivery", () => {
         fs.symlinkSync(externalRoot, path.join(projectRoot, '.a3-skills/ci-github/distributions'));
         const insideBefore = snapshotTree(projectRoot);
         const outsideBefore = snapshotTree(externalRoot);
-        expect(() => cliFetch({ projectRoot, manifestPath: release.manifestPath, requestedPresets: ['quality-gate'], sourceRoot: repositoryRoot }))
-          .toThrow(/^distribution-local-root-outside-project$/);
+        const failure = failureOf(() => cliFetch({ projectRoot, manifestPath: release.manifestPath, requestedPresets: ['quality-gate'], sourceRoot: repositoryRoot }));
+        expect(failure.message).toBe('distribution-local-root-outside-project');
+        expect(failure.evidence.classification.stage).toBe('fetch');
         expect(snapshotTree(externalRoot)).toStrictEqual(outsideBefore);
         expect(snapshotTree(projectRoot)).toStrictEqual(insideBefore);
       });
@@ -809,8 +810,9 @@ describe("contract.ci-selective-distribution.application", () => {
           requestedPresets, requestedAssets, sourceRoot: repositoryRoot });
         fetchSelection([], directAssets);
         const incompleteBefore = snapshotTree(projectRoot);
-        expect(() => cliPlan({ projectRoot, sourceRevision, requestedPresets: [], requestedAssets: directAssets }))
-          .toThrow(/^distribution-copy-requires-matching-preset$/);
+        const incomplete = failureOf(() => cliPlan({ projectRoot, sourceRevision, requestedPresets: [], requestedAssets: directAssets }));
+        expect(incomplete.message).toBe('distribution-copy-requires-matching-preset');
+        expect(incomplete.evidence.classification.stage).toBe('plan');
         expect(snapshotTree(projectRoot)).toStrictEqual(incompleteBefore);
         fetchSelection(['release-request'], []);
         const mismatchedBefore = snapshotTree(projectRoot);
@@ -862,6 +864,97 @@ describe("contract.ci-selective-distribution.application", () => {
         fs.writeFileSync(transactionPath, `${JSON.stringify(transaction, null, 2)}\n`);
         expect(cliRollback({ projectRoot, transactionId: transaction.transactionId }).status).toBe('rolled-back');
         expect(fs.readFileSync(changedPath, 'utf8')).toBe('changed-after-plan\n');
+      });
+    });
+
+    // contract_id: contract.ci-selective-distribution.application
+    // test_level: e2e
+    // flow_id: selective-distribution-application-runtime
+    test('partial apply restores prior writes when a later destination is redirected outside the project', async () => {
+      await withFixture('distribution-partial-redirect-', async (root) => {
+        const release = prepareRelease(root);
+        const projectRoot = createConsumer(root);
+        const selection = { requestedPresets: ['release-publication'], requestedAssets: [] };
+        cliFetch({ projectRoot, manifestPath: release.manifestPath, sourceRoot: repositoryRoot, ...selection });
+        const plan = cliPlan({ projectRoot, sourceRevision, ...selection });
+        // The first destination is written outside the directory that is redirected before the second write.
+        expect(plan.actions[0].destination).toBe('.ci/provider-action-pins.yml');
+        expect(plan.actions[1].destination).toMatch(/^\.github\//);
+        const directory = path.join(projectRoot, '.github');
+        const externalRoot = path.join(root, 'external');
+        fs.mkdirSync(externalRoot);
+        fs.writeFileSync(path.join(externalRoot, 'existing.txt'), 'outside project\n');
+        const outsideBefore = snapshotTree(externalRoot);
+
+        const failure = failureOf(() => cliApply({ projectRoot, planPath: plan.planPath, approvalDigest: plan.planDigest, faults: {
+          transactionHooks: [{ status: 'applying', index: 1, replaceDirectoryWithSymlink: { directory, target: externalRoot } }] } }));
+
+        expect(failure.message).toBe('distribution-destination-outside-root');
+        expect(failure.evidence.classification.stage).toBe('destination-recheck');
+        expect(failure.evidence['execution-state'].rollback).toBe('restored');
+        expect(fs.existsSync(path.join(projectRoot, plan.actions[0].destination))).toBe(false);
+        expect(snapshotTree(externalRoot)).toStrictEqual(outsideBefore);
+      });
+    });
+
+    // contract_id: contract.ci-selective-distribution.application
+    // test_level: e2e
+    // flow_id: selective-distribution-application-runtime
+    test('apply rejecting a redirected transaction root keeps an independently edited destination', async () => {
+      await withFixture('distribution-apply-redirect-edit-', (root) => {
+        const { projectRoot, plan } = prepareQualityPlan(root);
+        const edited = path.join(projectRoot, plan.actions[0].destination);
+        const transactionsPath = path.join(projectRoot, '.a3-skills/ci-github/transactions');
+        const externalRoot = path.join(root, 'external-transactions');
+        fs.rmSync(transactionsPath, { recursive: true, force: true });
+        fs.mkdirSync(externalRoot);
+        fs.symlinkSync(externalRoot, transactionsPath);
+        fs.mkdirSync(path.dirname(edited), { recursive: true });
+        fs.writeFileSync(edited, 'consumer edit\n');
+        const outsideBefore = snapshotTree(externalRoot);
+
+        const failure = failureOf(() => cliApply({ projectRoot, planPath: plan.planPath, approvalDigest: plan.planDigest }));
+
+        expect(failure.message).toContain('distribution-transaction-root-outside-project');
+        expect(fs.readFileSync(edited, 'utf8')).toBe('consumer edit\n');
+        expect(snapshotTree(externalRoot)).toStrictEqual(outsideBefore);
+      });
+    });
+
+    // contract_id: contract.ci-selective-distribution.application
+    // test_level: e2e
+    // flow_id: selective-distribution-application-runtime
+    test('apply rejects a reused destination changed during the transaction and keeps the edit', async () => {
+      await withFixture('a3-ci-github-distribution-reuse-changed-', async (root) => {
+        const release = prepareRelease(root);
+        const projectRoot = createConsumer(root);
+        cliFetch({ projectRoot, manifestPath: release.manifestPath, requestedPresets: ['release-publication'], sourceRoot: repositoryRoot });
+        const options = { projectRoot, sourceRevision, requestedPresets: ['release-publication'], requestedAssets: [] };
+        const pins = cliPlan(options).actions.find((entry) => entry.destination === '.ci/provider-action-pins.yml');
+        expect(pins).toBeDefined();
+        const reusedPath = path.join(projectRoot, pins.destination);
+        fs.mkdirSync(path.dirname(reusedPath), { recursive: true });
+        fs.writeFileSync(reusedPath, pins.generatedContent);
+        const plan = cliPlan(options);
+        expect(plan.actions.find((entry) => entry.destination === pins.destination).action).toBe('reuse');
+        const created = plan.actions.filter((entry) => entry.action === 'create');
+        expect(created.length > 1).toBeTruthy();
+        const failure = failureOf(() => cliApply({ projectRoot, planPath: plan.planPath, approvalDigest: plan.planDigest, faults: {
+          transactionHooks: [{ status: 'applying', index: 1, write: { path: reusedPath, content: 'changed-after-plan\n' } }],
+        } }));
+        expect(failure?.message).toBe('distribution-plan-input-changed');
+        expect(failure.evidence['execution-state']).toMatchObject({ rollback: 'restored' });
+        for (const entry of created) expect(fs.existsSync(path.join(projectRoot, entry.destination))).toBe(false);
+        expect(fs.readFileSync(reusedPath, 'utf8')).toBe('changed-after-plan\n');
+
+        // A destination written earlier in the same transaction is also settled and must stay as written.
+        fs.writeFileSync(reusedPath, pins.generatedContent);
+        const writtenPath = path.join(projectRoot, created[0].destination);
+        const second = failureOf(() => cliApply({ projectRoot, planPath: plan.planPath, approvalDigest: plan.planDigest, faults: {
+          transactionHooks: [{ status: 'applying', index: 1, write: { path: writtenPath, content: 'changed-after-write\n' } }],
+        } }));
+        expect(second?.message).toBe('distribution-apply-rollback-failed');
+        expect(fs.readFileSync(writtenPath, 'utf8')).toBe('changed-after-write\n');
       });
     });
 
@@ -970,8 +1063,9 @@ describe("contract.ci-selective-distribution.application", () => {
         const conflict = cliPlan(options);
         const before = snapshotTree(projectRoot);
 
-        expect(() => cliApply({ projectRoot, planPath: conflict.planPath, approvalDigest: conflict.planDigest }))
-          .toThrow(/^distribution-plan-has-conflicts$/);
+        const failure = failureOf(() => cliApply({ projectRoot, planPath: conflict.planPath, approvalDigest: conflict.planDigest }));
+        expect(failure.message).toBe('distribution-plan-has-conflicts');
+        expect(failure.evidence.classification.stage).toBe('apply');
         expect(snapshotTree(projectRoot)).toStrictEqual(before);
       });
     });
@@ -1039,8 +1133,9 @@ describe("contract.ci-selective-distribution.application", () => {
         fs.mkdirSync(externalTransactions);
         fs.symlinkSync(externalTransactions, transactionsPath);
         const outsideBefore = snapshotTree(externalTransactions);
-        expect(() => cliApply({ projectRoot, planPath: plan.planPath, approvalDigest: plan.planDigest }))
-          .toThrow(/^distribution-transaction-root-outside-project$/);
+        const failure = failureOf(() => cliApply({ projectRoot, planPath: plan.planPath, approvalDigest: plan.planDigest }));
+        expect(failure.message).toBe('distribution-transaction-root-outside-project');
+        expect(failure.evidence.classification.stage).toBe('transaction-prepare');
         expect(snapshotTree(externalTransactions)).toStrictEqual(outsideBefore);
       });
     });
@@ -1128,7 +1223,37 @@ describe("contract.ci-selective-distribution.application", () => {
       });
       await interruptRollback('consumer-edit', ({ thrown, diagnostic, workflow }) => {
         expect(thrown.message).toBe(diagnostic);
+        expect(thrown.evidence.classification.stage).toBe('rollback');
         expect(fs.readFileSync(workflow, 'utf8')).toBe('consumer edit\n');
+      });
+    });
+
+    // contract_id: contract.ci-selective-distribution.application
+    // test_level: e2e
+    // flow_id: selective-distribution-application-runtime
+    test('rollback with one destination redirected outside the project keeps an independent edit of another destination', async () => {
+      await withFixture('distribution-rollback-redirect-edit-', (root) => {
+        const release = prepareRelease(root);
+        const projectRoot = createConsumer(root);
+        const selection = { requestedPresets: ['release-publication'], requestedAssets: [] };
+        cliFetch({ projectRoot, manifestPath: release.manifestPath, sourceRoot: repositoryRoot, ...selection });
+        const plan = cliPlan({ projectRoot, sourceRevision, ...selection });
+        const { transactionId } = cliApply({ projectRoot, planPath: plan.planPath, approvalDigest: plan.planDigest });
+        // Rollback inspects destinations in recorded order, so the redirected one precedes the edited one.
+        const redirected = path.join(projectRoot, path.dirname(plan.actions[0].destination));
+        const edited = path.join(projectRoot, plan.actions.at(-1).destination);
+        expect(path.dirname(edited)).not.toBe(redirected);
+        fs.writeFileSync(edited, 'consumer edit\n');
+        const externalRoot = path.join(root, 'external');
+        fs.renameSync(redirected, externalRoot);
+        fs.symlinkSync(externalRoot, redirected);
+        const outsideBefore = snapshotTree(externalRoot);
+
+        const failure = failureOf(() => cliRollback({ projectRoot, transactionId }));
+
+        expect(failure.message).toContain('distribution-destination-outside-root');
+        expect(fs.readFileSync(edited, 'utf8')).toBe('consumer edit\n');
+        expect(snapshotTree(externalRoot)).toStrictEqual(outsideBefore);
       });
     });
 
@@ -1138,6 +1263,7 @@ describe("contract.ci-selective-distribution.application", () => {
     test('rollback does not write through a destination ancestor redirected by a symlink', async () => {
       await interruptRollback('destination-symlink', ({ thrown, diagnostic, workflow, externalRoot, outsideBefore }) => {
         expect(thrown.message).toBe(diagnostic);
+        expect(thrown.evidence.classification.stage).toBe('rollback');
         expect(fs.lstatSync(path.dirname(workflow)).isSymbolicLink()).toBe(true);
         expect(snapshotTree(externalRoot)).toStrictEqual(outsideBefore);
       });
@@ -1278,6 +1404,7 @@ describe("contract.ci-selective-distribution.delivery", () => {
           // Assert
           expect(failure.message, operation).toBe('distribution-lock-cleanup-failed');
           expect(failure.evidence['execution-state'].cleanupFailures, operation).toEqual([operation === 'close' ? 'lock-close' : 'lock-remove']);
+          expect(failure.evidence.classification.stage, operation).toBe('fetch-cleanup');
           expect(consumerTree(projectRoot), operation).toEqual(before);
         }
       });

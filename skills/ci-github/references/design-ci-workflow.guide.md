@@ -9,7 +9,7 @@
 まず `references/ci-workflow-use-cases.reference.yml` で通常経路と例外経路を確認し、次に `references/ci-preset-contracts.reference.yml` の入出力契約を適用する。その workflow が使用する script は `references/ci-script-use-cases.reference.yml` と `references/ci-script-contracts.reference.yml` で対応と契約を確定する。
 
 1. workflow のユースケースと外部副作用を選ぶ。
-2. ユースケースに対応する `quality-gate`、`release-request`、`release-publication`、`package-publication` を選ぶ。
+2. ユースケースに対応する `quality-gate`（複数の language profile を検証する場合は代わりに `quality-gate-profiles`）、`release-request`、`release-publication`、`asset-release-publication`、`package-publication` を選ぶ。
 3. プリセット契約の必須入力、出力、停止条件を固定する。
 4. script ユースケースと処理契約を確認し、script 契約の必須入力、出力、停止条件を固定する。
 5. 変更検証では `change`、`integration`、`scheduled` の execution mode を選ぶ。
@@ -21,26 +21,37 @@
 
 CIプリセットの内部段階（`references/ci-preset-contracts.reference.yml` と `references/ci-workflow-use-cases.reference.yml` が定義する）を独立した workflow として選択せず、CIプリセットの一連の経路として扱う。新規用途は `references/ci-workflow-use-cases.reference.yml` の selectionRules で既存の CIプリセット、adapter、owner-defined workflow を分類する。未設定の CIプリセット、language profile、adapter は既定値で補完しない。
 
+## 判断ごとの正本
+
+フローの各手順で、次の判断は正本に従い、本ガイドで再定義しない。
+
+| 判断 | 正本 |
+| --- | --- |
+| branch category、merge direction、version policy、publish trigger | git-branch-strategy スキルの正本 DSL |
+| ブランチ操作と承認要件 | git スキル |
+| a3 系 CLI の境界、script の実行前提 | `references/ci-runtime-boundary.reference.md` |
+| runner、check 境界、merge gate check の選択と安定名、対象外 job の skip、required check の起動、merge queue | `references/runner-trust-policy.reference.md` |
+| Action、runner/host、runtime、toolchain、container、外部ツールの版指定 | `references/workflow-version-policy.reference.md` |
+| workflow・job の命名、外部化、静的検証 | `references/workflow-authoring-policy.reference.md` |
+| 不要実行の抑止と品質不変条件 | `references/ci-execution-efficiency-policy.reference.md` |
+| プリセットの入出力と停止条件 | `references/ci-preset-contracts.reference.yml` |
+| workflow 骨格の選択、Action と資材の対応、Action 化された共通処理（`actionization`） | `assets/registry/ci-github-preset-assets.yml`（選択の入口は `references/preset-catalog.reference.md`） |
+| 配布スクリプトの一覧 | `assets/registry/ci-script-assets.yml` |
+
 ## フロー
 1. 運用契約の authority を確認する。
-   - branch category、merge direction、version policy、publish trigger は git-branch-strategy スキルの正本 DSL に従う。
-   - ブランチ操作と承認要件は git スキル側の正本に従う。
-   - 本スキル側で branch category、merge direction、version policy、publish trigger を再定義しない。
+   - branch、版、公開契機、承認の契約を正本から受け取り、CI 側で再定義しない。
 2. language profile と実行 adapter を解決する。
    - adapterを決める前に`references/deploy-ci-assets.guide.md`の「対応条件」に従い、採用可能な最新の公開済み安定版と導入済みrevisionを比較する。その版の標準preset・Action・bundleで製品要件を満たせるかを先に確認し、満たせる場合は標準構成を優先する。その版の資材を確認できない場合は未確認とし、既存の固有実装を標準として追認しない。
    - 既存の固有workflow・script・adapterがある場合は`references/configure-ci-preset.guide.md`の「標準構成からのセットアップ」に従い、標準との差分と必要性を確認し、利用者と採用方針を決める。固有adapterは標準で満たせない製品要件が確認された場合だけ選択する。採否が未確定の間は既存実装を変更しない。
    - profile の format、lint、test、build、package、version、artifact の契約を確認する。
    - project SSOT または対象 project の owner 契約で installer asset が採用済みの場合は、adapter を決める前に ci-release-installer スキルへ委譲し、asset、manifest、builder、組立後検証と証跡の契約を解決する。未解決なら installer asset の adapter と公開経路を確定しない。
    - 標準構成で満たせない製品要件のためにproject-local adapterが必要な場合だけ、その入力・出力・失敗条件を固定する。標準Action・bundleで成立する処理には固有adapterを追加しない。
-   - script ユースケースと処理契約は `references/ci-script-use-cases.reference.yml` と `references/ci-script-contracts.reference.yml` に従い、具体的な実行前提は `references/ci-script-catalog.reference.md` で確認する。
+   - script ユースケースと処理契約は `references/ci-script-use-cases.reference.yml` と `references/ci-script-contracts.reference.yml` に従う。
 3. CI workflow runtime の境界を確認する。
-   - `references/ci-runtime-boundary.reference.md` に従い、CI runtime に a3 系 CLI を混入させない。
-4. runner trust policy を決める。
-   - `references/runner-trust-policy.reference.md` に従い、runner と check 境界、および該当する control を決める。
-   - `references/runner-trust-policy.reference.md` の check 選択に従い、配置する merge gate check、安定した required check 名、対象外 job の skip 条件を先に決める。
-   - runner/host の versioned label または immutable image の指定は、`references/workflow-version-policy.reference.md` に従う。
+4. runner と check 境界、該当する control を決め、runner の選定理由を残す。
+   - 配置する merge gate check、安定した required check 名、対象外 job の skip 条件を先に決める。
 5. trigger と paths を決める。
-   - 不要実行の抑止と品質不変条件は `references/ci-execution-efficiency-policy.reference.md` に従う。
    - PR 時の品質ゲートと、マージ後の統合後検証を分離する。
    - provider の統合イベントは長期運用・保護対象 branch の変更に限定する。
    - merge queue 相当のイベントは merge queue を運用している場合だけ追加する。
@@ -48,21 +59,13 @@ CIプリセットの内部段階（`references/ci-preset-contracts.reference.yml
    - ほかの workflow の手動実行イベントは、手動実行が必要な場合だけ追加する。
    - provider の path filter は workflow 自体の起動有無を制御する。
    - 差分検出スクリプトは workflow 実行後に重い工程をスキップする。
-   - required check の起動条件、対象外処理、merge queue 対応は `references/runner-trust-policy.reference.md` に従う。
 6. provider 実装へ写像する。
-   - `references/configure-ci-preset.guide.md`に従い、選択したCIプリセットとlanguage profileをcallerへ接続する。入出力と停止条件は`references/ci-preset-contracts.reference.yml`、Actionと資材の対応は`assets/registry/ci-github-preset-assets.yml`を参照する。
+   - `references/configure-ci-preset.guide.md`に従い、選択したCIプリセットとlanguage profileをcallerへ接続する。
    - provider 固有の構文や API を `ci` の概念契約へ逆流させない。
-   - provider の runtime、toolchain、runner、Action、container の版指定は `references/workflow-version-policy.reference.md` を参照する。
 7. workflow の実装境界を決める。
    - workflow はオーケストレーションに限定する。
-   - workflow file 名、workflow `name:`、job id / job `name:` は `references/workflow-authoring-policy.reference.md` に従う。
-   - 外部化判断は `references/workflow-authoring-policy.reference.md` に従う。
-   - `references/preset-catalog.reference.md` の CIプリセット asset から、必要な workflow 骨格を選ぶ。
    - workflow asset の branch、runner、required check、docs-only pattern、パッケージマネージャの実行方法、Action SHA、runtime version は、provider と project の正本に合わせて確定する。
-   - workflow の静的検証は `references/workflow-authoring-policy.reference.md` に従う。
 8. スクリプトと成果物の扱いを決める。
-   - 配布スクリプトの一覧は `references/ci-script-catalog.reference.md` を参照する。
-   - 実行環境とツールのバージョンを、`references/workflow-version-policy.reference.md` に従って workflow に明示する。
    - 日時・timezone 系テストは test スキルの原則に従い、runner の暗黙 timezone に依存しないことを確認する。
    - 依存ロックの有無を前提に、インストール手順を固定する。
    - 実行するスクリプト名は定義と一致させ、存在確認のチェックを入れる。
@@ -80,7 +83,7 @@ CIプリセットの内部段階（`references/ci-preset-contracts.reference.yml
 
 ## プラットフォーム別品質検証
 
-platform 固有の runtime、artifact、installer、OS 依存処理の検証が必要な場合だけ適用する。runner は `references/runner-trust-policy.reference.md` と `references/workflow-version-policy.reference.md`、matrix job と required check の名前は `references/workflow-authoring-policy.reference.md` に従う。
+platform 固有の runtime、artifact、installer、OS 依存処理の検証が必要な場合だけ適用する。
 
 1. 必要性を決める。platform 独立性が確認できる検証は単一 platform に集約し、platform 固有の挙動を検証する suite だけを platform 別の対象にする。
 2. 対象 platform を選ぶ。project が宣言した platform 集合の id を参照し、platform 定義や runner mapping を重複定義しない。選択と適用条件は project data とし、workflow 構造へ埋め込まない。
@@ -91,10 +94,6 @@ platform 固有の runtime、artifact、installer、OS 依存処理の検証が�
 
 ## 注意
 - CI を速く見せるためだけにジョブを分割しない。合計実行分数の削減を優先する。
-- runner 選定理由は、`references/runner-trust-policy.reference.md` の判断軸で残す。
-- Action、runner/host、runtime、toolchain、container、外部ツールの版指定は、`references/workflow-version-policy.reference.md` の不変条件で確認する。
-- workflow asset はそのまま正本にせず、プロジェクトの runner、権限、trigger、script に合わせて設定する。
-- workflow YAML の静的検証は、runner trust policy や workflow 設計判断の代替にしない。
 
 ## チェックリスト
 - [ ] 無料枠消費（合計実行分数・実行回数）を runner trust policy と矛盾しない範囲で評価した

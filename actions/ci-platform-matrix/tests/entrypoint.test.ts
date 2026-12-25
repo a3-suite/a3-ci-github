@@ -183,6 +183,7 @@ test('entrypoint fails without any outputs for invalid selection', () => {
   try {
     expect(run.result.status, run.result.stderr).toBe(1);
     expect(run.result.stderr).toMatch(/not declared/);
+    expect(run.result.stderr).toMatch(/^ci-failure-diagnostic:.*"stage":"selection-validation"/m);
     expect(fs.readFileSync(run.outputPath, 'utf8')).toBe('');
   } finally { fs.rmSync(run.tempRoot, { recursive: true, force: true }); }
 });

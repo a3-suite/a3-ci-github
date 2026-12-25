@@ -2,11 +2,6 @@
 
 > この文書は GitHub Actions provider profile である。provider-neutral な workflow 責務は `ci` スキルに従い、GitHub 固有の配置と静的検証を本スキルへ写像する。
 
-## 理解できること
-- workflow の命名、実装境界、静的検証
-- workflow に残す処理と外部化する処理の境界
-- 事前確認の採否と、provider 操作の失敗の扱い
-
 ## 命名
 - workflow file は `.github/workflows/` 配下の `lower-kebab-case.yml` とする。
 - file名は`<workflow-stem>[-<trust-boundary>].yml`とする。用途別 preset の stem と trigger adapter の命名は、`references/preset-catalog.reference.md` に従う。
@@ -40,6 +35,7 @@
 - publish / deploy は `cancel-in-progress: false` と `queue: max` を併用し、provider の queue 上限内では実行中・待機中の run を置換しない。上限超過で provider が待機 run をキャンセルした場合は、その run を未実施として扱い成功へ読み替えない。
 - publish の group は workflow、repository、および対象を持つ場合は target identity を含め、commit SHA と run ID を含めない。
 - `queue: max` と `cancel-in-progress: true` は併用しない。
+- `queue: max` で直列化する publish の再利用 workflow では、停止した job が後続の公開を待たせ続けないよう、固定処理だけを実行する job に `timeout-minutes` を設定する。owner の adapter、build、品質検証を実行する job は、所要時間を provider が決められないため対象外とする。
 - `queue` を提供しない provider 版では、待機 run を置換しない契約を満たせないため publish を開始しない。
 
 ## 事前確認
@@ -65,9 +61,3 @@ actionlint {project-root}/.github/workflows/ci.yml
 - actionlint の project 固有設定（診断抑止など）は `.github/actionlint.yaml` に置き、ci-github の静的検証フェーズが owner となる project-owned content とする。registry の `provider.staticValidation[].configPaths` に宣言し、preflight はその path を認識して未分類候補にしない（内容は検証しない）。設定は任意で、内容の正本化・固定はしない。
 - actionlint 設定の診断抑止は tool version に依存して陳腐化し得るため、内容の保守は project の責務とし、ci-github は owner と配置だけを管理する。
 - `actionlint` は構文、式、context参照の検証であり、trust、権限、trigger、publish安全性の保証には使わない。
-
-## 関連
-- `references/design-ci-workflow.guide.md`
-- `references/review-ci-workflow.guide.md`
-- `references/runner-trust-policy.reference.md`
-- `references/workflow-version-policy.reference.md`

@@ -6,7 +6,8 @@ import { managedAssets, selectPresets } from './ci-preset-assets.ts';
 import { map } from './preset-model.ts';
 import type { ValueMap } from './preset-model.ts';
 import type { Report } from './validation-report.ts';
-import { createReport } from './validation-report.ts';
+import { createInspectionContext, createReport } from './validation-report.ts';
+import { realPathIsInside } from './workflow-assets.ts';
 import { collectSemanticCandidates } from './semantic-candidates.ts';
 import { inspectWorkflowAsset, remapPublicationDiagnostics, localWorkflows, validateAssetLock, validateCommon, validateCopiedAssetContent, validateNoProjectRuntime, validateProviderActionPinCompanion } from './workflow-validation.ts';
 import { validateCaller, validatePackagePublicationFlow, validatePublicationConcurrency, validatePublicationRequest, validateReleasePublicationFlow } from './publication-validation.ts';
@@ -24,8 +25,6 @@ const validateCiPresetInternal = (options: {
     ? undefined
     : path.resolve(options.skillCollectionRoot);
   const definitions = registry.presets;
-  const actionByPath = new Map(registry.actionTargets.map((target) =>
-    [`${registry.actionRepository}/${target.actionPath}`, target]));
   const requested = [...new Set(options.presets ?? [])];
   const selected = selectPresets(root, definitions, requested, report, registry);
   report.inspectedPresets = selected.map((preset) => preset.id);
@@ -34,8 +33,8 @@ const validateCiPresetInternal = (options: {
 
   const allCanonical = definitions.flatMap((preset) =>
     preset.workflowAssets.map((asset) => asset.destination));
-  const parsed = new Map<string, ValueMap>();
-  const context = { root, registry, actionByPath, parsed, report };
+  const context = createInspectionContext(root, registry, report);
+  const { parsed } = context;
   for (const preset of selected) {
     const observedActions = new Set<string>();
     let assets = preset.workflowAssets;
@@ -78,14 +77,7 @@ const validateCiPresetInternal = (options: {
     .filter((workflow) => !report.inspectedWorkflows.includes(workflow))
     .sort();
 
-  for (const [displayPath, workflow] of [...parsed]) {
-    for (const local of localWorkflows(workflow)) {
-      if (parsed.has(local) || !fs.existsSync(path.join(root, local))) continue;
-      const text = fs.readFileSync(path.join(root, local), 'utf8');
-      const target = map(parseYaml(text, local, report));
-      parsed.set(local, target);
-      validateCommon(root, local, text, target, report, registry);
-    }
+  for (const [displayPath, workflow] of parsed) {
     if (displayPath.endsWith('package-publication-request.yml')) {
       validatePublicationRequest(
         displayPath,
@@ -103,20 +95,43 @@ const validateCiPresetInternal = (options: {
       );
     }
   }
+  validateReleasePublicationFlow(parsed, report);
+  validatePackagePublicationFlow(parsed, report);
+  validatePublicationConcurrency(parsed, report);
+  // A project workflow may sit at a callee path, so callee findings are located before project files are followed.
+  remapPublicationDiagnostics(context);
+
+  const calleePaths = new Set(context.publicationCallees.map(({ executionPath }) => executionPath));
+  const followed = new Map<string, ValueMap>();
+  const projectWorkflow = (workflowPath: string): ValueMap | undefined =>
+    followed.get(workflowPath) ?? (calleePaths.has(workflowPath) ? undefined : parsed.get(workflowPath));
+  for (const workflow of parsed.values()) {
+    for (const local of localWorkflows(workflow)) {
+      const absolute = path.join(root, local);
+      if (projectWorkflow(local) || !fs.existsSync(absolute)) continue;
+      if (!realPathIsInside(root, absolute) || !fs.statSync(absolute).isFile()) {
+        add(report.mismatches, {
+          path: local, message: 'local reusable workflow must be a regular file inside the project root', settingLocation: local,
+        });
+        continue;
+      }
+      const text = fs.readFileSync(absolute, 'utf8');
+      const target = map(parseYaml(text, local, report));
+      followed.set(local, target);
+      validateCommon(root, local, text, target, report, registry);
+    }
+  }
   for (const callerPath of [
     '.github/workflows/release-publication-caller.yml',
     '.github/workflows/package-publication-caller.yml',
   ]) {
     const caller = parsed.get(callerPath);
-    if (caller) validateCaller(callerPath, caller, parsed, report);
+    if (caller) validateCaller(callerPath, caller, parsed, projectWorkflow, report);
   }
-  validateReleasePublicationFlow(parsed, report);
-  validatePackagePublicationFlow(parsed, report);
-  validatePublicationConcurrency(parsed, report);
 
   validateNoProjectRuntime(root, report);
-  validateProviderActionPinCompanion(root, parsed, registry, report);
-  collectSemanticCandidates(root, definitions, selected, parsed, registry, report);
+  validateProviderActionPinCompanion(root, [...parsed.values(), ...followed.values()], registry, report);
+  collectSemanticCandidates(root, definitions, selected, parsed, [...followed.values()], registry, report);
   report.semanticReviewRequired = selected.length > 0;
 
   const integrityAssets = managedAssets(root, registry, selected);
@@ -129,7 +144,6 @@ const validateCiPresetInternal = (options: {
     requested.length > 0,
   );
 
-  remapPublicationDiagnostics(parsed, registry, report);
   report.evidence.unshift(...report.inspectedWorkflows.map((workflow) => `${workflow}: inspected`));
   if (report.missingSettings.length > 0 || report.mismatches.length > 0) report.status = 'failed';
   return report;

@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { parse } from 'yaml';
 import { validatePlatformManifestValue } from '../platform/platform-manifest-core.mjs';
 import { sourceTextSha256 } from '../platform/source-text.mjs';
-import { LIMITS, canonicalJson, equal, fail, hashFile, hex, readBytes, readRecord, safePath, sha256, text, record, diagnosticFailure, installerFailureReasons, safeInstallerComparison, safeInstallerCleanup } from './io';
+import { LIMITS, canonicalJson, equal, fail, hashFile, hex, readBytes, readRecord, relativePath, safePath, sha256, text, record, diagnosticFailure, installerFailureReasons, safeInstallerComparison, safeInstallerCleanup } from './io';
 import type { DiagnosticType } from './io';
 import { validateSnapshot } from './snapshot';
 import { assetReleaseSelection, supplementalSelection } from './selection';
@@ -16,12 +16,6 @@ export type SupplementalOptionsType = {
   installerRoot?: string; providerRevision?: string;
 };
 
-const relativePath = (value: string): string => {
-  text(value, 'path-invalid');
-  if (path.isAbsolute(value) || value.includes('\\')
-    || value.split('/').some((part) => !part || part === '.' || part === '..')) fail('path-invalid');
-  return value;
-};
 const overlaps = (left: string, right: string): boolean => left === right
   || left.startsWith(`${right}${path.sep}`) || right.startsWith(`${left}${path.sep}`);
 // realpath can retain case aliases; disjointness must compare filesystem identities.

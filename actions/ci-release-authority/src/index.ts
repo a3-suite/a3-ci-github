@@ -1,7 +1,7 @@
 import { completeFailure, FailureContext } from '../../../runtime/diagnostics/failure.mjs';
-import fs from 'node:fs';
 import { createAuthority } from './authority';
 import { GithubReadOnlyClient } from '../../../runtime/release-publication/observation';
+import { appendActionOutputs } from '../../../runtime/release-publication/action-io';
 import { text, releaseErrorMessage } from '../../../runtime/release-publication/io';
 const input = (name: string): string => text(process.env[`INPUT_${name.toUpperCase()}`], `input-invalid:${name}`);
 export const run = async (): Promise<void> => {
@@ -16,7 +16,7 @@ export const run = async (): Promise<void> => {
     diagnostic.confirmed();
     diagnostic.at('output-write', {"output": "GITHUB_OUTPUT"});
     diagnostic.writeState = 'write-may-be-partial';
-    fs.appendFileSync(outputPath, Object.entries(outputs).map(([key, value]) => `${key}=${value}\n`).join(''));
+    appendActionOutputs(outputPath, outputs);
   } catch (error: unknown) {
     diagnostic.report(error); completeFailure(releaseErrorMessage(error), 1); }
 };

@@ -1,4 +1,5 @@
 import { LIMITS, fail, sha256, equal, safePath, readBytes, readJson, readRecord, hashFile, record, writeNewJson, diagnosticFailure, diagnosticEndpoint, releaseErrorMessage } from './io';
+import { publicRequestId } from '../diagnostics/request-id';
 import { validateEvidence, identityFromAuthority, assetDigest, sortedAssets } from './schema';
 import type { AssetType, AssemblyType, ReleaseIdentityType, ObservationType, ReceiptType, ReadbackType } from './schema';
 
@@ -26,17 +27,25 @@ export const draftVisibilityFailure = (repository: Record<string, unknown>, iden
 const observationAttempts = 3;
 const observationDelayMs = 1000;
 const assetReadbackConcurrency = 3;
+const minimumTransferBytesPerSecond = 4194304;
+// The limit covers the whole body, so a fixed value would reject large assets that are still progressing.
+export const transferTimeoutMs = (size: number): number => LIMITS.timeoutMs + Math.ceil(size / minimumTransferBytesPerSecond * 1000);
+const transferFailureReason = (error: unknown, other: string): string =>
+  error instanceof Error && ['TimeoutError', 'AbortError'].includes(error.name) ? 'request-timeout' : other;
 const remoteRecord = async (client: ReadOnlyClientType, endpoint: string): Promise<Record<string, unknown>> => {
   const value = await client.json(endpoint);
   if (!record(value)) remoteFailure(endpoint, 'response', 'response-shape-invalid', client.responseMetadata?.(endpoint));
   return value;
 };
 
-function remoteFailure(endpoint: string, phase: string, reason: string, response?: Response | ResponseMetadataType, binary = false, cause?: unknown): never {
-  const requestId = response && 'headers' in response ? response.headers.get('x-github-request-id') ?? '' : response?.requestId ?? '';
+// The redirect target is not the GitHub API, so its responses are correlated by the API response that issued the redirect.
+const redirectSources = new WeakMap<Response, Response>();
+const responseRequestId = (response: Response): string => (redirectSources.get(response) ?? response).headers.get('x-github-request-id') ?? '';
+function remoteFailure(endpoint: string, phase: string, reason: string, response?: Response | { status?: number; requestId: string }, binary = false, cause?: unknown): never {
+  const requestId = response && 'headers' in response ? responseRequestId(response) : response?.requestId ?? '';
   return diagnosticFailure('remote-state-unknown', { operation: binary ? 'asset-readback' : 'remote-observation', phase, method: 'GET',
     'sanitized-endpoint': diagnosticEndpoint(endpoint), 'http-status': response?.status ?? 'unavailable',
-    'request-id': /^[A-Za-z0-9:-]{1,100}$/.test(requestId) ? requestId : 'unavailable', 'sanitized-reason': reason }, cause);
+    'request-id': publicRequestId(requestId), 'sanitized-reason': reason }, cause);
 };
 
 export const remoteId = (value: unknown): string => {
@@ -86,7 +95,7 @@ const boundedBody = async (response: Response, maximum: number, endpoint: string
     }
   } catch (error) {
     if (releaseErrorMessage(error).startsWith('remote-state-unknown:')) throw error;
-    remoteFailure(endpoint, 'response', error instanceof Error && ['TimeoutError', 'AbortError'].includes(error.name) ? 'request-timeout' : 'response-read-failed', response, false, error);
+    remoteFailure(endpoint, 'response', transferFailureReason(error, 'response-read-failed'), response, false, error);
   }
   return Buffer.concat(parts);
 };
@@ -118,12 +127,15 @@ export class GithubReadOnlyClient implements ReadOnlyClientType {
   responseMetadata(endpoint: string, value?: object): ResponseMetadataType | undefined {
     return value ? this.recordResponses.get(value) : this.responses.get(endpoint.split('?')[0]);
   }
-  async request(endpoint: string, binary = false): Promise<Response> {
+  async request(endpoint: string, binarySize?: number): Promise<Response> {
+    const binary = binarySize !== undefined;
+    // One signal spans the redirect so that a readback never gets its limit twice.
+    const signal = AbortSignal.timeout(binary ? transferTimeoutMs(binarySize) : LIMITS.timeoutMs);
     if (!endpoint.startsWith('/repos/') || /[\r\n\0]/.test(endpoint)) fail('endpoint-invalid');
-    let response;
+    let response: Response | undefined;
     try {
       response = await this.fetcher(`https://api.github.com${endpoint}`, {
-        method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(LIMITS.timeoutMs),
+        method: 'GET', redirect: 'manual', signal,
         headers: { authorization: `Bearer ${this.token}`, accept: binary ? 'application/octet-stream' : 'application/vnd.github+json', 'x-github-api-version': '2022-11-28' },
       });
       if (binary && response.status === 302) {
@@ -132,17 +144,19 @@ export class GithubReadOnlyClient implements ReadOnlyClientType {
         let redirect: URL;
         try { redirect = new URL(location); } catch { return remoteFailure(endpoint, 'response', 'redirect-invalid', response, binary); }
         if (redirect.protocol !== 'https:' || redirect.hostname !== 'release-assets.githubusercontent.com' || redirect.username || redirect.password || redirect.port) remoteFailure(endpoint, 'response', 'redirect-invalid', response, binary);
-        response = await this.fetcher(redirect, { method: 'GET', redirect: 'error', signal: AbortSignal.timeout(LIMITS.timeoutMs) });
+        const source = response;
+        response = await this.fetcher(redirect, { method: 'GET', redirect: 'error', signal });
+        redirectSources.set(response, source);
       }
       if (response.status !== 200) {
         remoteFailure(endpoint, 'request', 'provider-read-failed', response, binary);
       }
-      const requestId = response.headers.get('x-github-request-id') ?? '';
-      this.responses.set(endpoint.split('?')[0], { status: response.status, requestId: /^[A-Za-z0-9:-]{1,100}$/.test(requestId) ? requestId : 'unavailable' });
+      this.responses.set(endpoint.split('?')[0], { status: response.status, requestId: publicRequestId(responseRequestId(response)) });
       return response;
     } catch (error) {
       if (releaseErrorMessage(error).startsWith('remote-state-unknown:')) throw error;
-      return remoteFailure(endpoint, 'request', error instanceof Error && ['TimeoutError', 'AbortError'].includes(error.name) ? 'request-timeout' : 'network-failed', undefined, binary, error);
+      return remoteFailure(endpoint, 'request', transferFailureReason(error, 'network-failed'),
+        response && { requestId: responseRequestId(response) }, binary, error);
     }
   }
   async json(endpoint: string): Promise<unknown> {
@@ -176,7 +190,7 @@ export class GithubReadOnlyClient implements ReadOnlyClientType {
     return remoteFailure(endpoint, 'inventory', 'pagination-limit', this.responseMetadata(endpoint));
   }
   async assetDigest(endpoint: string, size: number): Promise<string> {
-    const response = await this.request(endpoint, true);
+    const response = await this.request(endpoint, size);
     if (!response.body) remoteFailure(endpoint, 'response', 'response-empty', response, true);
     const { createHash } = await import('node:crypto');
     const hash = createHash('sha256');
@@ -189,7 +203,7 @@ export class GithubReadOnlyClient implements ReadOnlyClientType {
       }
     } catch (error) {
       if (error instanceof Error && error.message === 'checksum-mismatch') throw error;
-      remoteFailure(endpoint, 'response', error instanceof Error && ['TimeoutError', 'AbortError'].includes(error.name) ? 'request-timeout' : 'response-read-failed', response, true, error);
+      remoteFailure(endpoint, 'response', transferFailureReason(error, 'response-read-failed'), response, true, error);
     }
     if (length !== size) fail('checksum-mismatch');
     return hash.digest('hex');

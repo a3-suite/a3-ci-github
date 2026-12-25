@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import stat
 import subprocess
 import sys
 import tempfile
@@ -223,7 +224,7 @@ class BuildSharedWrapperContractTest(unittest.TestCase):
 
     def test_finalize_rejects_incomplete_or_unbound_proof(self) -> None:
         """Transported candidate and verification fields cannot assert their own validity."""
-        cases = ["builder_identity", "asset_name", "platform_installers", "installer-entry", "installer-name", "installer-checksum", "installer-binding", "status", "suite", "wrapper_checksum", "source_revision", "broken-zip", "unsafe-zip", "existing-evidence", "missing-output", "duplicate-zip"]
+        cases = ["builder_identity", "asset_name", "platform_installers", "installer-entry", "installer-name", "installer-checksum", "installer-binding", "status", "suite", "wrapper_checksum", "source_revision", "broken-zip", "unsafe-zip", "aliased-zip", "shadowed-zip", "truncated-zip", "symlink-zip", "dot-zip", "existing-evidence", "missing-output", "duplicate-zip"]
         for kind in cases:
             with self.subTest(kind=kind), tempfile.TemporaryDirectory(dir=self._test_temp_root()) as temporary:
                 root = Path(temporary)
@@ -235,10 +236,31 @@ class BuildSharedWrapperContractTest(unittest.TestCase):
                     data = json.loads(verification.read_text())
                     data[kind] = ""
                     verification.write_text(json.dumps(data))
-                elif kind in {"broken-zip", "unsafe-zip", "duplicate-zip"}:
+                elif kind.endswith("-zip"):
                     snapshot = output / ".installer-source.zip"
                     if kind == "broken-zip":
                         snapshot.write_bytes(b"not a ZIP")
+                    elif kind in {"truncated-zip", "symlink-zip", "dot-zip"}:
+                        with zipfile.ZipFile(snapshot) as archive:
+                            entrypoint = archive.read("install.sh")
+                        if kind == "truncated-zip":
+                            with zipfile.ZipFile(snapshot, "w") as archive:
+                                archive.writestr("install.sh_extra", entrypoint)
+                            # ZipInfo itself drops the NUL, so the stored name is patched in place.
+                            snapshot.write_bytes(snapshot.read_bytes().replace(b"install.sh_extra", b"install.sh\0extra"))
+                        else:
+                            extra = zipfile.ZipInfo("." if kind == "dot-zip" else "link")
+                            extra.external_attr = ((stat.S_IFREG if kind == "dot-zip" else stat.S_IFLNK) | 0o644) << 16
+                            with zipfile.ZipFile(snapshot, "a") as archive:
+                                archive.writestr(extra, "install.sh")
+                    elif kind in {"aliased-zip", "shadowed-zip"}:
+                        # The genuine entrypoint under another spelling must not stand in for install.sh.
+                        with zipfile.ZipFile(snapshot) as archive:
+                            entrypoint = archive.read("install.sh")
+                        with zipfile.ZipFile(snapshot, "w") as archive:
+                            archive.writestr("./install.sh", entrypoint)
+                            if kind == "shadowed-zip":
+                                archive.writestr("install.sh", "unsafe")
                     else:
                         with warnings.catch_warnings(), zipfile.ZipFile(snapshot, "w") as archive:
                             warnings.filterwarnings("ignore", message="Duplicate name")
@@ -261,6 +283,8 @@ class BuildSharedWrapperContractTest(unittest.TestCase):
                     record_path.write_text(json.dumps(record))
                 result = self._run_finalize(root / "missing" if kind == "missing-output" else output, verification)
                 self.assertEqual(result.returncode, 2, result.stderr)
+                if kind in {"aliased-zip", "shadowed-zip", "truncated-zip", "symlink-zip", "dot-zip"}:
+                    self.assertIn("source snapshot contains an unsafe path", result.stderr)
                 self.assertFalse((output / "installer-verification-evidence.json").exists())
                 evidence = output / "installer-asset-evidence.json"
                 if kind == "existing-evidence":

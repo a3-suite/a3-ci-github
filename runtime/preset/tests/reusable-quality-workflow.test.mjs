@@ -7,7 +7,7 @@ import { loadRegistry } from '../preset-registry.ts';
 import { managedAssets, qualityProfileCallers, resolveQualityWorkflow } from '../ci-preset-assets.ts';
 import { inspectWorkflowAsset, validateProviderActionPinCompanion, validateCommon } from '../workflow-validation.ts';
 import { validateQualityPreset, validateActionCoverage, validateQualityPlatformSelection } from '../quality-validation.ts';
-import { createReport } from '../validation-report.ts';
+import { createInspectionContext, createReport } from '../validation-report.ts';
 import { standardQualityBundle } from '../../adapter/standard-quality-bundles.ts';
 
 const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -38,7 +38,7 @@ describe("contract.ci-quality-workflow.execution", () => {
         const report = createReport();
         fs.writeFileSync(path.join(root, asset.destination), yaml.stringify(workflow));
         const observed = new Set();
-        const context = { root, registry, report, parsed: new Map(), actionByPath: new Map(registry.actionTargets.map((target) => [`${registry.actionRepository}/${target.actionPath}`, target])) };
+        const context = createInspectionContext(root, registry, report);
         inspectWorkflowAsset(context, preset, asset, observed);
         validateQualityPreset(context, preset);
         validateActionCoverage(context, preset, [asset], observed);
@@ -51,9 +51,12 @@ describe("contract.ci-quality-workflow.execution", () => {
         for (const file of ['Cargo.toml', 'Cargo.lock', 'pyproject.toml', 'uv.lock']) fs.writeFileSync(path.join(root, file), '\n');
         const { report, observed } = inspect(original);
         const pinReport = createReport();
-        validateProviderActionPinCompanion(root, new Map([[asset.destination, original]]), registry, pinReport);
+        validateProviderActionPinCompanion(root, [original], registry, pinReport);
         expect(pinReport.missingSettings).toStrictEqual([]);
         expect(pinReport.mismatches).toStrictEqual([]);
+        const approvedUse = { jobs: { quality: { steps: [{ uses: `actions/checkout@${'a'.repeat(40)}` }] } } };
+        validateProviderActionPinCompanion(root, [original, approvedUse], registry, pinReport);
+        expect(pinReport.missingSettings.map((entry) => entry.message)).toStrictEqual(['approved pin companion is missing']);
         expect(fs.existsSync(path.join(root, '.ci/provider-action-pins.yml'))).toBe(false);
         expect(report.missingSettings.some((entry) => entry.message.includes('quality reusable workflow is pending-release'))).toBeTruthy();
         expect(observed.has('ci-quality-adapter')).toBeTruthy();
@@ -139,7 +142,7 @@ describe("contract.ci-quality-workflow.execution", () => {
         const report = createReport();
         fs.writeFileSync(path.join(root, asset.destination), yaml.stringify(workflow));
         const observed = new Set();
-        const context = { root, registry, report, parsed: new Map(), actionByPath: new Map(registry.actionTargets.map((target) => [`${registry.actionRepository}/${target.actionPath}`, target])) };
+        const context = createInspectionContext(root, registry, report);
         inspectWorkflowAsset(context, preset, asset, observed);
         validateQualityPreset(context, preset);
         validateActionCoverage(context, preset, [asset], observed);
@@ -238,7 +241,7 @@ describe("contract.ci-quality-workflow.execution", () => {
           const report = createReport();
           fs.writeFileSync(path.join(root, asset.destination), yaml.stringify(workflow));
           const observed = new Set();
-          const context = { root, registry, report, parsed: new Map(), actionByPath: new Map(registry.actionTargets.map((target) => [`${registry.actionRepository}/${target.actionPath}`, target])) };
+          const context = createInspectionContext(root, registry, report);
           inspectWorkflowAsset(context, preset, asset, observed);
           validateQualityPreset(context, preset);
           validateQualityPlatformSelection(context, preset);
@@ -254,7 +257,7 @@ describe("contract.ci-quality-workflow.execution", () => {
         expect(fs.existsSync(path.join(root, registry.qualityPlatformsReusableWorkflow.source))).toBe(false);
         expect(fs.existsSync(path.join(root, '.ci/adapters'))).toBe(false);
         const pins = createReport();
-        validateProviderActionPinCompanion(root, new Map([[asset.destination, original]]), registry, pins);
+        validateProviderActionPinCompanion(root, [original], registry, pins);
         expect(pins.missingSettings).toStrictEqual([]);
         expect(pins.mismatches).toStrictEqual([]);
         for (const [profile, id, version] of [['rust', 'rust-cargo-quality', '1.90.0'], ['python', 'python-uv-quality', '3.13.1']]) {
@@ -315,7 +318,7 @@ describe("contract.ci-package-publication-workflow.publication", () => {
         const inspect = (workflow, selectedRegistry = registry) => {
           fs.writeFileSync(path.join(root, asset.destination), yaml.stringify(workflow));
           const report = createReport(); const observed = new Set();
-          const context = { root, registry: selectedRegistry, report, parsed: new Map(), actionByPath: new Map(registry.actionTargets.map((target) => [`${registry.actionRepository}/${target.actionPath}`, target])) };
+          const context = createInspectionContext(root, selectedRegistry, report);
           inspectWorkflowAsset(context, preset, asset, observed);
           return { report, observed };
         };
@@ -343,6 +346,11 @@ describe("contract.ci-package-publication-workflow.publication", () => {
         expect(!inspect(released, available).report.missingSettings.some((entry) => entry.message.includes('package preparation reusable workflow is pending-release'))).toBeTruthy();
         const missing = { ...registry, packagePreparationReusableWorkflow: { ...registry.packagePreparationReusableWorkflow, source: '.github/workflows/missing-package.yml' } };
         expect(JSON.stringify(inspect(original, missing).report.mismatches)).toMatch(/source is missing/);
+        const unpinnedSource = path.relative(repository, path.join(root, 'unpinned-preparation.yml'));
+        fs.writeFileSync(path.join(repository, unpinnedSource), fs.readFileSync(path.join(repository, registry.packagePreparationReusableWorkflow.source), 'utf8').replace(/(actions\/ci-publish-version)@\S+/, '$1'));
+        const unpinned = inspect(original, { ...registry, packagePreparationReusableWorkflow: { ...registry.packagePreparationReusableWorkflow, source: unpinnedSource } });
+        expect(unpinned.observed.has('ci-publish-version')).toBe(true);
+        expect(unpinned.report.mismatches).toContainEqual({ path: unpinnedSource, message: 'package preparation Action ref does not match the registry' });
         fs.unlinkSync(path.join(root, '.ci/scripts/ci-package-build.sh'));
         expect(inspect(original).report.missingSettings.some((entry) => entry.path === '.ci/scripts/ci-package-build.sh')).toBeTruthy();
       } finally { fs.rmSync(root, { recursive: true, force: true }); }

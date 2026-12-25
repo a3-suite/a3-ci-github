@@ -21,7 +21,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  CI_GH_VERSION: '2.102.0'
+  CI_GH_VERSION: '2.108.0'
 
 # Provider-owned jobs pin a versioned GitHub-hosted label per OS, while consumer-facing reusable workflows take the caller's
 # runner input. Maintainers move these labels when GitHub announces a retirement or a newer generation becomes generally
@@ -41,7 +41,7 @@ jobs:
       - name: Set up verification Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
-          node-version: '24.22.1'
+          node-version: '24.24.0'
 
       - name: Install maintenance test dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
@@ -459,7 +459,7 @@ jobs:
       - name: Set up verification Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
-          node-version: '24.22.1'
+          node-version: '24.24.0'
       - name: Install maintenance test dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Test contract-subject coverage reporter
@@ -471,7 +471,7 @@ jobs:
       - name: Set up Python source coverage tool
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
         with:
-          version: '0.13.4'
+          version: '0.13.17'
 
       - name: Test installer regression with source coverage
         env:
@@ -500,7 +500,7 @@ jobs:
       - name: Set up verification Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
-          node-version: '24.22.1'
+          node-version: '24.24.0'
 
       - name: Install maintenance test dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
@@ -533,7 +533,7 @@ jobs:
       - name: Set up installer boundary test Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
-          node-version: '24.22.1'
+          node-version: '24.24.0'
 
       - name: Install maintenance test dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
@@ -620,7 +620,7 @@ jobs:
       - name: Set up installer boundary test Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
-          node-version: '24.22.1'
+          node-version: '24.24.0'
 
       - name: Install maintenance test dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
@@ -676,7 +676,7 @@ jobs:
       - name: Set up installer transport Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
-          node-version: '24.22.1'
+          node-version: '24.24.0'
 
       - name: Install maintenance test dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
@@ -746,7 +746,7 @@ jobs:
       - name: Set up verification Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
-          node-version: '24.22.1'
+          node-version: '24.24.0'
       - name: Verify same-job token draft visibility
         env:
           GITHUB_TOKEN: ${{ github.token }}

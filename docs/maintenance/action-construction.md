@@ -115,7 +115,7 @@ installer の候補組立・実候補検証は既存 Python builder と一体で
 検査対象に応じて `a3-lint.repository.yaml` のrule setを明示して選択します。導入先のworkflowは`skill-ci-github`、provider calleeは`provider-workflows`、自己workflowは`repository-workflows`、Action metadataの構築規約は`repository-actions`です。provider/自己workflowへconsumerのname・inline script配置制約をそのまま適用しません。providerの`inputs.runner`はowner callerから受け取る契約であり、入力の静的・versioned制約は既存preflightが所有します。公開consumerのrunner規則は維持し、品質・公開callerの不正runner拒否回帰と、`tests/workflow-contracts.test.mjs` の全provider jobのrunner接続回帰をprovider profileの確認にも含めます。後者は既存の固定値・`inputs.runner`・所定の`matrix.runner`経路を確認し、GitHub入力への直接置換や危険なjobの追加を拒否します。これを任意callerや未受入calleeの安全性証明には使いません。
 
 ```sh
-a3-lint lint .github/workflows/ci-quality.yml .github/workflows/ci-quality-platforms.yml .github/workflows/ci-package-preparation.yml .github/workflows/ci-release-publication.yml .github/workflows/ci-package-publication.yml --config a3-lint.repository.yaml --lang yaml --framework any --only-rule-set provider-workflows
+a3-lint lint .github/workflows/ci-quality.yml .github/workflows/ci-quality-platforms.yml .github/workflows/ci-package-preparation.yml .github/workflows/ci-release-publication.yml .github/workflows/ci-asset-release-publication.yml .github/workflows/ci-package-publication.yml --config a3-lint.repository.yaml --lang yaml --framework any --only-rule-set provider-workflows
 a3-lint lint .github/workflows/quality-gate.yml .github/workflows/release.yml --config a3-lint.repository.yaml --lang yaml --framework any --only-rule-set repository-workflows
 a3-lint lint actions --config a3-lint.repository.yaml --lang yaml --framework any --only-rule-set repository-actions
 ```

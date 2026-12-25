@@ -177,7 +177,7 @@ subjects:
       owns: [release-target-inventory, release-path-coverage-comparison, release-version-consistency-comparison, release-recommendation-reporting]
       excludes: [release-shape-classification, installer-adoption-decision, installer-contract-compliance-judgment, product-release-decision]
     targets:
-      product: 製品のversion sourceが示すversionで、release-requestとrelease-publicationの標準presetにより製品をReleaseする経路
+      product: 製品のversion sourceが示すversionで、release-requestと、release-publicationまたはasset-release-publication（製品のbuildを持たない場合）の標準presetにより製品をReleaseする経路
       installer: installer assetを製品と同じversionの同じReleaseへ公開する経路
       public-skills: 公開スキルのZIPを製品と同じversionの同じReleaseへ公開する経路
     versionConsistency:

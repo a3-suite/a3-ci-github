@@ -9,31 +9,30 @@ import posixpath
 import re
 import shlex
 import sys
-import zipfile
 from codecs import BOM_UTF8
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from urllib.parse import urlsplit
 
 from builder_common import (
+    CANDIDATE_RECORD_NAME,
     AssemblyError,
-    _checksum_bytes,
+    _embed_runtime_values,
     _normalize_source_bytes,
     _read_json_object,
     _read_regular_file,
+    _read_source_snapshot,
+    _require_new_output,
+    _require_unfinalized_output,
     _sha256,
     _snapshot_source,
     _source_checksum,
-    _write_json,
-    _zip_info,
+    _write_candidate_record,
+    _write_final_evidence,
+    _write_source_snapshot,
 )
 
 BUILDER_IDENTITY = "installer.github-release-native.script-builder.v3"
 PLACEHOLDER_PATTERN = re.compile(r"<[^<>]+>")
-CANDIDATE_RECORD_NAME = "installer-asset-candidate.json"
-VERIFICATION_RECORD_NAME = "installer-verification-evidence.json"
-EVIDENCE_RECORD_NAME = "installer-asset-evidence.json"
-SOURCE_SNAPSHOT_NAME = ".installer-source.zip"
-RUNTIME_VALUES_MARKER = "# __INSTALLER_RUNTIME_VALUES__"
 ASCII_CONTROL_LIMIT = 32
 ASCII_DELETE = 127
 INSTALLER_MAJOR_VERSION = 2
@@ -582,11 +581,8 @@ def _manifest_name(manifest: dict[str, object]) -> str:
 
 
 def _render_script(source: bytes, values: dict[str, str], windows: bool) -> bytes:
-    marker = RUNTIME_VALUES_MARKER.encode()
-    if source.count(marker) != 1:
-        raise AssemblyError("installer source must contain one runtime values marker")
     config = _runtime_config_ps1(values) if windows else _runtime_config_sh(values)
-    script = source.replace(marker, config.rstrip(b"\n"))
+    script = _embed_runtime_values(source, config, "installer")
     # Windows PowerShell reads BOM-less files using the system ANSI code page.
     if windows and not script.startswith(BOM_UTF8):
         script = BOM_UTF8 + script
@@ -605,12 +601,7 @@ def assemble_candidate(
     """Build a deterministic standalone candidate script."""
     source_revision = _require_string(source_revision, "source revision")
     assembly_id = _require_string(assembly_id, "assembly id")
-    if output_dir.exists():
-        raise AssemblyError(f"output directory already exists: {output_dir}")
-    if not output_dir.parent.is_dir():
-        raise AssemblyError(
-            f"output parent directory does not exist: {output_dir.parent}"
-        )
+    _require_new_output(output_dir)
 
     # Windows checkout cannot preserve Unix execute bits; entrypoint modes are
     # defined by the runtime format so cross-platform rebuilds remain identical.
@@ -653,20 +644,12 @@ def assemble_candidate(
     asset_path.chmod(0o644 if windows else 0o755)
     manifest_name = _manifest_name(manifest)
     (output_dir / manifest_name).write_bytes(manifest_bytes)
-    with zipfile.ZipFile(output_dir / SOURCE_SNAPSHOT_NAME, mode="x") as archive:
-        for relative_path, payload, mode in source_snapshot:
-            archive.writestr(_zip_info(relative_path.as_posix(), mode), payload)
-
-    asset_checksum = _sha256(asset_path.read_bytes())
-    checksum_path = output_dir / f"{asset_name}.sha256"
-    checksum_path.write_bytes(_checksum_bytes(asset_checksum, asset_name))
-    candidate_path = output_dir / CANDIDATE_RECORD_NAME
-    _write_json(
-        candidate_path,
+    _write_source_snapshot(output_dir, source_snapshot)
+    return _write_candidate_record(
+        output_dir,
+        asset_name,
         {
             "assembly_id": assembly_id,
-            "asset_checksum": f"sha256:{asset_checksum}",
-            "asset_name": asset_name,
             "builder_identity": BUILDER_IDENTITY,
             "installer_source_checksum": f"sha256:{installer_source_checksum}",
             "manifest_checksum": f"sha256:{manifest_checksum}",
@@ -675,11 +658,6 @@ def assemble_candidate(
             "source_revision": source_revision,
         },
     )
-    return {
-        "asset": asset_path.name,
-        "asset_checksum": f"sha256:{asset_checksum}",
-        "candidate": candidate_path.name,
-    }
 
 
 def _inspect_candidate_script(
@@ -691,34 +669,7 @@ def _inspect_candidate_script(
     manifest_bytes, manifest = _read_json_object(
         output_dir / manifest_name, "candidate manifest"
     )
-    _read_regular_file(output_dir / SOURCE_SNAPSHOT_NAME, "candidate source snapshot")
-    try:
-        with zipfile.ZipFile(output_dir / SOURCE_SNAPSHOT_NAME) as archive:
-            entries = archive.infolist()
-            names = [entry.filename for entry in entries]
-            if len(names) != len(set(names)):
-                raise AssemblyError("source snapshot contains duplicate entries")
-            if not entries:
-                raise AssemblyError("source snapshot is empty")
-            source_snapshot = []
-            for entry in sorted(entries, key=lambda item: item.filename):
-                relative_name = entry.filename
-                if (
-                    entry.is_dir()
-                    or not relative_name
-                    or PurePosixPath(relative_name).is_absolute()
-                    or ".." in PurePosixPath(relative_name).parts
-                ):
-                    raise AssemblyError("source snapshot contains an unsafe path")
-                mode = (entry.external_attr >> 16) & 0o777
-                archive_mode = 0o755 if mode & 0o111 else 0o644
-                source_snapshot.append(
-                    (PurePosixPath(relative_name), archive.read(entry), archive_mode)
-                )
-    except (KeyError, zipfile.BadZipFile) as error:
-        raise AssemblyError(
-            "candidate source snapshot must be a readable ZIP"
-        ) from error
+    source_snapshot = _read_source_snapshot(output_dir)
     values = _runtime_values(manifest, _sha256(manifest_bytes))
     if manifest_name != _manifest_name(manifest):
         raise AssemblyError("candidate manifest name does not match platform")
@@ -743,17 +694,7 @@ def finalize_evidence(
     *, output_dir: Path, verification_evidence_path: Path
 ) -> dict[str, str]:
     """Finalize evidence after verification of the exact candidate script."""
-    if output_dir.is_symlink() or not output_dir.is_dir():
-        raise AssemblyError(
-            f"candidate output must be a non-symlink directory: {output_dir}"
-        )
-    final_paths = [
-        output_dir / VERIFICATION_RECORD_NAME,
-        output_dir / EVIDENCE_RECORD_NAME,
-        output_dir / f"{EVIDENCE_RECORD_NAME}.sha256",
-    ]
-    if any(path.exists() or path.is_symlink() for path in final_paths):
-        raise AssemblyError("final evidence output already exists")
+    _require_unfinalized_output(output_dir)
 
     _, candidate = _read_json_object(
         output_dir / CANDIDATE_RECORD_NAME, "candidate record"
@@ -821,12 +762,9 @@ def finalize_evidence(
                 f"verification evidence {field} must match candidate asset"
             )
 
-    verification_path = output_dir / VERIFICATION_RECORD_NAME
-    verification_path.write_bytes(verification_bytes)
-    verification_checksum = _sha256(verification_bytes)
-    evidence_path = output_dir / EVIDENCE_RECORD_NAME
-    evidence_bytes = _write_json(
-        evidence_path,
+    return _write_final_evidence(
+        output_dir,
+        verification_bytes,
         {
             "assembly_id": assembly_id,
             "asset_checksum": asset_checksum,
@@ -836,24 +774,9 @@ def finalize_evidence(
             "manifest_checksum": manifest_checksum,
             "payload_checksum": candidate.get("payload_checksum"),
             "source_revision": source_revision,
-            "verification_result": {
-                **expected_bindings,
-                "evidence_checksum": f"sha256:{verification_checksum}",
-                "evidence_file": verification_path.name,
-                "status": "passed",
-                "suite": suite,
-            },
         },
+        {**expected_bindings, "status": "passed", "suite": suite},
     )
-    evidence_checksum = _sha256(evidence_bytes)
-    evidence_checksum_path = output_dir / f"{EVIDENCE_RECORD_NAME}.sha256"
-    evidence_checksum_path.write_bytes(_checksum_bytes(evidence_checksum, evidence_path.name))
-    return {
-        "asset": asset_path.name,
-        "asset_checksum": asset_checksum,
-        "evidence": evidence_path.name,
-        "evidence_checksum": f"sha256:{evidence_checksum}",
-    }
 
 
 def _parser() -> argparse.ArgumentParser:

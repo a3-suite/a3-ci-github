@@ -80,6 +80,7 @@ node <distribution>/runtime/installer/run-installer.mjs \
 - 製品宣言・manifestが配置され、CIで組み立てる場合はCI接続が選択した構成と一致している。
 - 固定providerの対応確認結果と根拠を保持し、未対応の組合せ・未確定のURLが残っていない。
 - 組立・製品候補の検証結果を確認し、製品READMEのインストール手順が配布構成と一致している。
+- `references/define-installer.guide.md`の「完了確認」のうち、採用した構成に当てはまる項目を満たしている。
 - `references/audit-installer-compliance.guide.md`の「標準比較の完了チェック」を満たし、標準との比較と差分の必要性をCI側へ返す。
 - 最終結果は同ガイドの「最終結果の独立レビュー」に従って確認する。READMEのみの修正では、同節への入力を許可された改稿範囲とその正当性の根拠に限定する。
 - 変更したファイル、構成、検証結果、未確認事項・ブロッカーを報告する。CIからの委譲では、この結果をCI側へ返す。

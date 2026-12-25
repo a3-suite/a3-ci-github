@@ -18,11 +18,13 @@
 - 監査では、標準経路との差分を即 blocker にせず、project override classification に従って分類する。
 
 ## 固定URL配信と pipe 実行
-- 固定 HTTPS URL から pipe 実行する標準導線（`curl ... | sh` / `irm ... | iex`）は、次を満たす場合だけ採用してよい。
+- 固定 URL から配信する wrapper は、pipe 実行か、保存してからの実行かにかかわらず、次を満たす。
   - 配信 URL は project SSOT が固定した HTTPS URL とし、ユーザー入力や可変参照にしない。
-  - wrapper は Unix では POSIX sh 互換、Windows では iex 互換とし、ファイル実行と同じ検証・失敗時状態の契約を満たす。
   - wrapper 自体は配信 URL と TLS を信頼する。payload（platform installer、manifest、artifact、archive）は実行前に checksum 検証する。
-  - 検証完了前に managed root、handoff state、activation state、service、install state への破壊的副作用を起こさない。pipe の途中終了でも検証前の段階で停止する。
+  - 検証完了前に managed root、handoff state、activation state、service、install state への破壊的副作用を起こさない。
+- pipe 実行する標準導線（`curl ... | sh` / `irm ... | iex`）は、さらに次を満たす場合だけ採用してよい。
+  - wrapper は Unix では POSIX sh 互換、Windows では iex 互換とし、ファイル実行と同じ検証・失敗時状態の契約を満たす。
+  - pipe の途中終了でも検証前の段階で停止する。
   - 非既定の operation mode / source mode は環境変数で選択し、pipe の引数に依存しない。
 - Windowsの実行方式は`references/use-standard-installer.guide.md`の「Windowsの実行方式の選択」に従う。標準のオンラインコマンドは`assets/examples/readme-installation.example.md`を参照する。Windows共有wrapperは必要性と対応を確認した非標準extensionに限り、同じ起動オプションで取得URLをその固定wrapper URLへ置き換える。
 - Unix共有wrapperの配信コマンド例:
@@ -47,20 +49,18 @@
    - 対象 platform は標準候補から選び、単一または複数の選択結果を入力契約と配布単位へ反映する。
    - 標準経路では、JRE、Node.js、package manager などの実行基盤は事前インストール済み前提とし、installer は取得・導入・更新しない。
    - runtime bootstrap を project override として扱う場合は、取得元、version、checksum、署名、配置先、権限、rollback または recovery、既存 runtime との衝突条件を固定する。
-   - 標準経路では、production installer は source archive から暗黙に build せず、CI 生成済み artifact または registry artifact を配置する。
+   - 標準経路では、CI 生成済み artifact または registry artifact を配置する。source archive と build の扱いは、インストーラ manifest 契約の「標準境界」に従う。
    - source build を project override として扱う場合は、依存解決を固定し、build 入力、toolchain、lockfile、出力 checksum、失敗時残存状態を検証対象に含める。
-   - production で source archive を扱う場合は、archive 自体を検証済み配布物として扱い、本番 host での build や dependency resolve を伴わせない。
    - アプリケーション設定、secret 発行、DB 復旧、監視設定などを installer 外に置く場合は、その境界を明示する。
 2. 入力を固定する。
    - version、manifest、artifact URL、checksum、署名、required runtime を単一の入力契約へ集約する。
-   - production / release 用 installer では、manifest contract を入力正本にする。
-   - GitHub source archive を使う場合は tag または commit SHA を固定し、branch 名を release 入力にしない。
+   - production / release 用 installer では、manifest contract を入力正本にする。未知 field、可変参照、download URL の扱いも、その「validation policy」と「禁止項目」に従う。
+   - GitHub source archive を使う場合は tag または commit SHA を固定する。
    - GitHub Release asset を使う場合は asset 名、release tag、checksum と任意の署名を固定する。
    - GitHub Packages、npm、Maven などを使う場合は registry URL、group/name/artifact/package coordinate、version、checksum と任意の署名検証を固定する。
-   - `latest`、version range、SNAPSHOT、moving tag などの可変参照は、明示的な開発用途以外では禁止する。
+   - 可変参照を使えるのは、明示的な開発用途だけとする。
    - `checksums` や署名で検証した manifest を使う場合、実行時も同じ manifest を参照する。
    - remote URL から再取得する導線を残す場合は、未検証入力を使う導線として明示オプションにする。
-   - production manifest の未知 field は拒否し、拡張は schema version で扱う。
 3. 取得元の信頼境界を定義する。
    - 許可する host、registry、repository owner、package namespace を allowlist として扱う。
    - 認証 token は実行時注入に限定し、設定ファイル、manifest、ログ、サンプルへ保存しない。
@@ -78,8 +78,7 @@
    - 起動確認を行う場合は、設定ファイルと runtime asset の可読性を handoff state 記録または activation state 変更前に検証する。
 6. staging に配置してから commit する。
    - 配布物はリポジトリの追跡対象外の一時ファイルへ取得し、checksum / signature / archive entry を検証してから正規パスへ移す。プロジェクト内へ置く場合は `.gitignore` で除外する。
-   - archive を展開する場合は absolute path、parent traversal、symlink entry を拒否し、permission は installer 側で明示設定する。
-   - manifest に指定された verified placement asset は artifact と同じく checksum / signature を検証してから正規パスへ反映する。
+   - archive entry の検査と permission の設定はインストーラ manifest 契約の「validation policy」、artifact 以外の配布資材の検証は同契約の「verified placement asset」に従う。
    - 既存ファイルを退避・削除するのは、新しいファイルの検証完了後に限定する。
    - activation strategy に応じた switch は symlink rename、pointer file update、in-place target 反映、external handoff state 記録などから固定する。
 7. 既存データと設定を保護する。
@@ -87,8 +86,7 @@
    - backup は自動作成してよいが、restore の自動実行は破壊範囲が明確な場合に限定する。
    - migration 後 rollback が必要な場合は、artifact rollback と data restore を別判断にする。
 8. 設定ファイルを安全に読む。
-   - installer が値を読むだけなら、設定ファイルを shell として実行せず、`KEY=VALUE` と quote 程度に限定した parser で読む。
-   - command substitution、`export`、複数行、`source` は設定ファイル文法として扱わない。
+   - installer が値を読むだけなら、設定ファイルを shell として実行せず、インストーラ manifest 契約の「validation policy」が許可する文法だけを扱う parser で読む。
    - shell source を許す場合は、入力が信頼済みであること、実行権限、実行される内容、失敗時状態を明示する。
    - token や secret は installer 実行時に注入し、runtime env やサンプルファイルへ保存しない。
 9. service manager との責務分担を確認する。
@@ -96,11 +94,7 @@
    - installer が runtime script を配置または生成する場合、起動責務、手動操作、service manager handoff、PID、ログ、restart、health 境界は runtime-script スキルの契約に従う。
 10. 失敗時状態を定義する。
    - 状態遷移と失敗時の残存状態は、インストーラ状態遷移契約を基準に整理する。
-   - download / verify 失敗では handoff state と activation state を変更しない。
-   - installer が health / rollback を担当する strategy では、restart / health check 失敗時に前 release があれば activation state を戻し、初回導入なら failed activation state を残さない。
-   - rollback は失敗時に初めて考えず、switch / health / record 前に変更済み resource ごとの rollback plan として固定する。
-   - rollback plan では activation state、service manager state、process state、shared asset、install state / handoff state、audit result、data restore の扱いを分ける。
-   - data restore は標準 rollback に含めず、明示 contract がある場合だけ別処理として扱う。
+   - rollback は失敗時に初めて考えず、同契約の「rollback plan」に従い、commit phase の前に resource ごとの扱いを固定する。
    - 失敗後も既存 DB、既存設定、既存 secret が残っていることを確認できるようにする。
 11. テストとドキュメントを揃える。
    - fixture baseline を先に固定し、成功系、失敗系、再実行、rollback の最低確認範囲を実装差分から分離する。
@@ -129,9 +123,9 @@
   - 巨大化した installer は、配布単位と保守単位を分ける。
   - GitHub Release asset として配布する導線では、利用者が取得・実行する配布単位を単一 wrapper、または wrapper と固定済み payload archive に固定してよい。選択した platform 間で wrapper、archive、実行形式が異なる場合は platform 別配布を検討する。
   - shell installer を GitHub Release asset として直接公開する場合、Linux / macOS 共通の asset 名は `install.sh`、Windows の asset 名は `install.ps1` を推奨する。platform ごとに内容の異なる同名 asset が必要なら、名前で区別する。標準 GitHub Release native runtime は組立済みの単体スクリプトを公開する。
-  - 共有 wrapper を固定 URL 配信する場合は、共有 `install.sh`（POSIX sh bootstrap）とプラットフォーム別 platform installer（検証済み payload）を別 asset として公開する。wrapper は platform を実行時に検出し、選んだ payload を checksum 検証してから実行し、検証前に破壊的副作用を起こさない。
+  - 共有 wrapper を固定 URL 配信する場合は、共有 `install.sh` を POSIX sh bootstrap、プラットフォーム別 platform installer を検証済み payload とし、「固定URL配信と pipe 実行」に従う。
   - 利用先の installer source は project owner の正本として扱い、製品宣言と同じ `.ci/installer/` 配下へ置く。スキル専用の隠し領域へは置かない。
-  - CI など installer 外で wrapper と payload archive を組み立てる場合、asset の組立と検証証跡はインストーラ asset 組立証跡契約に従う。workflow trigger、job 分割、runner trust、permissions、cache、release publish 手順は ci スキルの責務として扱う。
+  - CI など installer 外で wrapper と payload archive を組み立てる場合、asset の組立と検証証跡はインストーラ asset 組立証跡契約に従う。workflow trigger、job 分割、runner trust、permissions、cache、release publish 手順は ci-github スキルの責務として扱う。
   - CIとローカルでは同じ固定provider runtimeを使う。project-owned custom sourceは標準では満たせない要求に限定する。
   - CI実行時にAgent Skillをダウンロードしない。Action同梱のruntimeだけを使い、ローカルは固定配布CLIを管理外領域へ取得する。共通builder・fixtureをprojectへコピーしない。
   - 保守単位は処理順ではなく、manifest、execution request、source、verify、staging、activation、state、audit、runtime prerequisite、service manager、config、rollback、permission などの契約境界で分ける。
@@ -248,7 +242,7 @@
 - 外部リポジトリからの取得は network 成功を信頼根拠にしない。成功後に固定入力との一致を必ず検証する。
 
 ## アンチパターン
-- 検証条件（固定 HTTPS、実行前の payload 検証、検証前の副作用なし、POSIX sh / iex 互換）を満たさない `curl | bash` を標準導線にする。
+- 「固定URL配信と pipe 実行」の条件を満たさない `curl | bash` を標準導線にする。
 - 安全条件を明瞭に満たせない複雑な解析、archive 展開、状態遷移を、実装形式を再評価せず shell script へ継ぎ足す。
 - アプリケーション runtime と同じだからという理由だけで、preflight、version 固定、依存解決方針、事前テスト証跡なしに installer 実装言語を選ぶ。
 - shell fragment を処理順だけで分け、fragment inventory、生成 contract、構造退行検査を持たない。
@@ -261,6 +255,6 @@
 - [ ] manifest、execution request、source mode、状態遷移の各契約と project SSOT で、入力・副作用・失敗時状態を確認できる。
 - [ ] インストーラ契約 coverage matrix と fixture baseline に対応するテスト証跡がある。
 - [ ] installer asset を組み立てる場合、組立済み asset と入力・検証結果がインストーラ asset 組立証跡契約で対応付く。
-- [ ] 固定 URL 配信を使う場合、wrapper と platform installer が組立証跡で対応付き、実行前に checksum 検証され、検証前に破壊的副作用を起こさない。
+- [ ] 固定 URL 配信を使う場合、「固定URL配信と pipe 実行」の条件を満たし、wrapper と platform installer が組立証跡で対応付いている。
 - [ ] 配置プロファイル（既定 per-user-cli / system-wide）と launcher base が契約に一致し、launcher の衝突・rollback を確認できる。
 - [ ] 運用ドキュメントの実行入力が検証済み入力と一致する。

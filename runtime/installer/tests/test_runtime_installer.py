@@ -37,6 +37,22 @@ def _sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def fail_temporary_work_removal(root: Path) -> Path:
+    """Provide an rm that removes the installer work directory but reports a failure."""
+    fake_bin = root / "failing-rm"
+    fake_bin.mkdir()
+    fake_rm = fake_bin / "rm"
+    fake_rm.write_text(
+        "#!/bin/sh\n"
+        '[ "$1" = -rf ] && [ -f "$2/manifest.json" ] || exec /bin/rm "$@"\n'
+        '/bin/rm "$@"\n'
+        "exit 1\n",
+        encoding="utf-8",
+    )
+    fake_rm.chmod(0o755)
+    return fake_bin
+
+
 def _windows_powershell() -> str:
     """Select the engine under test, defaulting to Windows' built-in engine."""
     return os.environ.get("CI_INSTALLER_POWERSHELL", "powershell")
@@ -105,6 +121,10 @@ class RuntimeInstallerTest(unittest.TestCase):
         manifest_path = root / f"manifest-{version}.json"
         manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
         output = root / f"output-{version}"
+        self._assemble(manifest_path, output, "installer.ps1" if sys.platform == "win32" else "installer.sh")
+        return output, _sha(manifest_path), state
+
+    def _assemble(self, manifest_path: Path, output: Path, asset_name: str) -> None:
         built = subprocess.run(
             [
                 sys.executable,
@@ -117,7 +137,7 @@ class RuntimeInstallerTest(unittest.TestCase):
                 "--output-dir",
                 str(output),
                 "--asset-name",
-                "installer.ps1" if sys.platform == "win32" else "installer.sh",
+                asset_name,
                 "--source-revision",
                 REVISION,
                 "--assembly-id",
@@ -128,7 +148,6 @@ class RuntimeInstallerTest(unittest.TestCase):
             check=False,
         )
         self.assertEqual(built.returncode, 0, built.stderr)
-        return output, _sha(manifest_path), state
 
     def _run(
         self,
@@ -497,29 +516,7 @@ class RuntimeInstallerTest(unittest.TestCase):
             manifest_path = root / "manifest.json"
             manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
             output = root / "output"
-            built = subprocess.run(
-                [
-                    sys.executable,
-                    str(BUILDER),
-                    "assemble",
-                    "--source-dir",
-                    str(SOURCE),
-                    "--manifest",
-                    str(manifest_path),
-                    "--output-dir",
-                    str(output),
-                    "--asset-name",
-                    "installer.sh",
-                    "--source-revision",
-                    REVISION,
-                    "--assembly-id",
-                    "assembly-1",
-                ],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            self.assertEqual(built.returncode, 0, built.stderr)
+            self._assemble(manifest_path, output, "installer.sh")
             environment = os.environ.copy()
             environment["HOME"] = str(home)
             completed = subprocess.run(
@@ -677,29 +674,7 @@ class RuntimeInstallerTest(unittest.TestCase):
         manifest_path = root / "manifest.json"
         manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
         output = root / "output"
-        built = subprocess.run(
-            [
-                sys.executable,
-                str(BUILDER),
-                "assemble",
-                "--source-dir",
-                str(SOURCE),
-                "--manifest",
-                str(manifest_path),
-                "--output-dir",
-                str(output),
-                "--asset-name",
-                "installer.sh",
-                "--source-revision",
-                REVISION,
-                "--assembly-id",
-                "assembly-1",
-            ],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        self.assertEqual(built.returncode, 0, built.stderr)
+        self._assemble(manifest_path, output, "installer.sh")
         return output, artifact, target
 
     def _run_per_user(
@@ -713,9 +688,11 @@ class RuntimeInstallerTest(unittest.TestCase):
         smoke: bool = False,
         search_path: str | None = None,
         json_output: bool = False,
+        extra_env: dict[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         environment = os.environ.copy()
         environment["HOME"] = str(home)
+        environment.update(extra_env or {})
         if search_path is not None:
             environment["PATH"] = search_path
         return subprocess.run(
@@ -804,29 +781,7 @@ class RuntimeInstallerTest(unittest.TestCase):
         manifest_path = root / "manifest.json"
         manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
         output = root / "output"
-        built = subprocess.run(
-            [
-                sys.executable,
-                str(BUILDER),
-                "assemble",
-                "--source-dir",
-                str(SOURCE),
-                "--manifest",
-                str(manifest_path),
-                "--output-dir",
-                str(output),
-                "--asset-name",
-                "installer.ps1",
-                "--source-revision",
-                REVISION,
-                "--assembly-id",
-                "assembly-1",
-            ],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        self.assertEqual(built.returncode, 0, built.stderr)
+        self._assemble(manifest_path, output, "installer.ps1")
         return output, artifact
 
     @unittest.skipUnless(
@@ -1140,6 +1095,162 @@ class RuntimeInstallerTest(unittest.TestCase):
         and platform.machine() == "x86_64",
         "native Unix runtime test requires a supported target",
     )
+    def test_unix_rejects_launcher_link_differing_by_trailing_newline(self) -> None:
+        """Compare the launcher link target exactly, including a trailing newline."""
+        with _temporary_directory() as temp:
+            root = Path(temp).resolve()
+            home = root / "home"
+            home.mkdir()
+            output, artifact, target = self._per_user_bundle(
+                root, launcher_path="~/.local/bin/example-app"
+            )
+            first = self._run_per_user(home, output, artifact, target)
+            self.assertEqual(first.returncode, 0, first.stderr)
+            launcher = home / ".local/bin/example-app"
+            other_target = os.readlink(launcher) + "\n"
+            launcher.unlink()
+            launcher.symlink_to(other_target)
+
+            completed = self._run_per_user(home, output, artifact, target, mode="repair")
+
+            self.assertNotEqual(completed.returncode, 0)
+            self.assertIn(
+                f"not installer-managed: {launcher} -> {other_target}\n",
+                completed.stderr,
+            )
+            self.assertEqual(os.readlink(launcher), other_target)
+
+    @unittest.skipUnless(
+        sys.platform == "darwin"
+        and platform.machine() == "arm64"
+        or sys.platform.startswith("linux")
+        and platform.machine() == "x86_64",
+        "native Unix runtime test requires a supported target",
+    )
+    def test_unix_rollback_keeps_launcher_replaced_after_placement(self) -> None:
+        """Leave a launcher replaced after placement and report its restore."""
+        with _temporary_directory() as temp:
+            root = Path(temp).resolve()
+            home = root / "home"
+            home.mkdir()
+            output, artifact, target = self._per_user_bundle(
+                root, launcher_path="~/.local/bin/example-app"
+            )
+            launcher = home / ".local/bin/example-app"
+            managed = home / (
+                "Library/Application Support/example-vendor/example-app/standalone"
+                if target == "macos-arm64"
+                else ".local/share/example-vendor/example-app/standalone"
+            )
+            fake_bin = root / "fake-bin"
+            fake_bin.mkdir()
+            # The state write fails after another process replaced the launcher.
+            fake_mv = fake_bin / "mv"
+            fake_mv.write_text(
+                "#!/bin/sh\n"
+                'for arg do\n'
+                '  if [ "$arg" = "$RACE_STATE" ]; then\n'
+                '    /bin/rm -f "$RACE_LAUNCHER"\n'
+                "    printf 'user data' > \"$RACE_LAUNCHER\"\n"
+                "    exit 1\n"
+                "  fi\n"
+                "done\n"
+                'exec /bin/mv "$@"\n',
+                encoding="utf-8",
+            )
+            fake_mv.chmod(0o755)
+
+            completed = self._run_per_user(
+                home, output, artifact, target,
+                search_path=f"{fake_bin}:{os.environ['PATH']}",
+                extra_env={
+                    "RACE_STATE": str(managed / "state/install.state"),
+                    "RACE_LAUNCHER": str(launcher),
+                },
+            )
+
+            self.assertEqual(completed.returncode, 2, completed.stderr)
+            self.assertIn("install state write failed", completed.stderr)
+            self.assertIn("rollback failed (launcher)", completed.stderr)
+            self.assertFalse(launcher.is_symlink())
+            self.assertEqual(launcher.read_text(encoding="utf-8"), "user data")
+            self.assertFalse((managed / "state/install.state").exists())
+
+    @unittest.skipUnless(
+        sys.platform == "darwin"
+        and platform.machine() == "arm64"
+        or sys.platform.startswith("linux")
+        and platform.machine() == "x86_64",
+        "native Unix runtime test requires a supported target",
+    )
+    def test_unix_keeps_launcher_written_after_preflight(self) -> None:
+        """Keep a user file that appears at the launcher path after preflight."""
+        for installed in (False, True):
+            with self.subTest(installed=installed), _temporary_directory() as temp:
+                root = Path(temp).resolve()
+                home = root / "home"
+                home.mkdir()
+                output, artifact, target = self._per_user_bundle(
+                    root, launcher_path="~/.local/bin/example-app"
+                )
+                launcher = home / ".local/bin/example-app"
+                managed = home / (
+                    "Library/Application Support/example-vendor/example-app/standalone"
+                    if target == "macos-arm64"
+                    else ".local/share/example-vendor/example-app/standalone"
+                )
+                mode = "install"
+                if installed:
+                    first = self._run_per_user(home, output, artifact, target)
+                    self.assertEqual(first.returncode, 0, first.stderr)
+                    # A damaged release makes repair reach launcher placement.
+                    (managed / "releases/1.0.0/example-app").write_bytes(b"damaged")
+                    mode = "repair"
+                previous_state = (
+                    (managed / "state/install.state").read_bytes() if installed else None
+                )
+                fake_bin = root / "fake-bin"
+                fake_bin.mkdir()
+                # The installer creates the launcher directory right before placement.
+                fake_mkdir = fake_bin / "mkdir"
+                fake_mkdir.write_text(
+                    "#!/bin/sh\n"
+                    '/bin/mkdir "$@" || exit $?\n'
+                    'if [ "$1" = -p ] && [ "$2" = "$RACE_DIR" ]; then\n'
+                    '  /bin/rm -f "$RACE_LAUNCHER"\n'
+                    "  printf 'user data' > \"$RACE_LAUNCHER\"\n"
+                    "fi\n",
+                    encoding="utf-8",
+                )
+                fake_mkdir.chmod(0o755)
+                completed = self._run_per_user(
+                    home, output, artifact, target, mode=mode,
+                    search_path=f"{fake_bin}:{os.environ['PATH']}",
+                    extra_env={
+                        "RACE_DIR": str(launcher.parent),
+                        "RACE_LAUNCHER": str(launcher),
+                    },
+                )
+
+                self.assertNotEqual(completed.returncode, 0)
+                self.assertIn(f"not installer-managed: {launcher}\n", completed.stderr)
+                self.assertFalse(launcher.is_symlink())
+                self.assertEqual(launcher.read_text(encoding="utf-8"), "user data")
+                if installed:
+                    self.assertEqual(
+                        (managed / "state/install.state").read_bytes(), previous_state
+                    )
+                else:
+                    self.assertFalse((managed / "state/install.state").exists())
+                    self.assertFalse((managed / "current").is_symlink())
+
+    @unittest.skipUnless(
+        sys.platform == "darwin"
+        and platform.machine() == "arm64"
+        or sys.platform.startswith("linux")
+        and platform.machine() == "x86_64",
+        "native Unix runtime test requires a supported target",
+    )
     def test_unix_single_file_default_rejects_bad_manifest_and_cleans_work(
         self,
     ) -> None:
@@ -1193,40 +1304,55 @@ class RuntimeInstallerTest(unittest.TestCase):
         "native Unix runtime test requires a supported target",
     )
     def test_unix_state_write_failure_restores_pointer_and_state(self) -> None:
-        """Restore both activation and state after a failed state update."""
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp).resolve()
-            artifact = self._artifact(root)
-            bundle, checksum, state = self._bundle(root, artifact)
-            first = self._run(bundle, checksum, artifact, mode="install")
-            self.assertEqual(first.returncode, 0, first.stderr)
-            pointer = state.parent.parent / "current"
-            previous_pointer = pointer.resolve()
-            previous_state = state.read_bytes()
-            second_artifact = root / "tool-2.tar.gz"
-            shutil.copy2(artifact, second_artifact)
-            second_bundle, second_checksum, _ = self._bundle(
-                root, second_artifact, version="2.0.0"
-            )
-            fake_bin = root / "fake-bin"
-            fake_bin.mkdir()
-            fake_mv = fake_bin / "mv"
-            fake_mv.write_text(
-                "#!/bin/sh\n"
-                f'for arg do [ "$arg" = "{state}" ] && exit 1; done\n'
-                'exec /bin/mv "$@"\n',
-                encoding="utf-8",
-            )
-            fake_mv.chmod(0o755)
-            env = dict(os.environ, PATH=f"{fake_bin}:{os.environ['PATH']}")
-            failed = self._run(
-                second_bundle, second_checksum, second_artifact, mode="upgrade", env=env
-            )
-            self.assertEqual(failed.returncode, 2, failed.stderr)
-            self.assertIn("install state write failed", failed.stderr)
-            self.assertEqual(pointer.resolve(), previous_pointer)
-            self.assertEqual(state.read_bytes(), previous_state)
-            self.assertFalse((state.parent.parent / "releases/2.0.0").exists())
+        """Restore activation and state, and name a restore step that fails."""
+        for restore_fails in (False, True):
+            with self.subTest(restore_fails=restore_fails), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                artifact = self._artifact(root)
+                bundle, checksum, state = self._bundle(root, artifact)
+                first = self._run(bundle, checksum, artifact, mode="install")
+                self.assertEqual(first.returncode, 0, first.stderr)
+                pointer = state.parent.parent / "current"
+                previous_pointer = pointer.resolve()
+                previous_state = state.read_bytes()
+                second_artifact = root / "tool-2.tar.gz"
+                shutil.copy2(artifact, second_artifact)
+                second_bundle, second_checksum, _ = self._bundle(
+                    root, second_artifact, version="2.0.0"
+                )
+                fake_bin = root / "fake-bin"
+                fake_bin.mkdir()
+                fake_mv = fake_bin / "mv"
+                # Optionally also refuse the pointer restore during rollback.
+                restore_rule = (
+                    'case "$*" in *restore-pointer*) exit 1 ;; esac\n'
+                    if restore_fails else ""
+                )
+                fake_mv.write_text(
+                    "#!/bin/sh\n"
+                    f'for arg do [ "$arg" = "{state}" ] && exit 1; done\n'
+                    f"{restore_rule}"
+                    'exec /bin/mv "$@"\n',
+                    encoding="utf-8",
+                )
+                fake_mv.chmod(0o755)
+                env = dict(os.environ, PATH=f"{fake_bin}:{os.environ['PATH']}")
+                failed = self._run(
+                    second_bundle, second_checksum, second_artifact, mode="upgrade",
+                    env=env,
+                )
+                self.assertEqual(failed.returncode, 2, failed.stderr)
+                self.assertIn("install state write failed", failed.stderr)
+                self.assertEqual(state.read_bytes(), previous_state)
+                if restore_fails:
+                    self.assertIn("rollback failed (pointer)", failed.stderr)
+                    # A failed restore must not stop the remaining rollback and cleanup.
+                    self.assertFalse((state.parent.parent / "releases/2.0.0").exists())
+                    self.assertFalse((state.parent.parent / "install.lock").exists())
+                    continue
+                self.assertNotIn("rollback failed", failed.stderr)
+                self.assertEqual(pointer.resolve(), previous_pointer)
+                self.assertFalse((state.parent.parent / "releases/2.0.0").exists())
 
     @unittest.skipUnless(
         sys.platform == "darwin"
@@ -1566,6 +1692,126 @@ class RuntimeInstallerTest(unittest.TestCase):
                     self.assertNotEqual(completed.returncode, 0)
                     self.assertEqual(completed.stdout, "")
                     self.assertIn("rollback status=2", completed.stderr)
+                    self.assertIn("cleanup failed (lock)", completed.stderr)
+                    self.assertNotIn("rollback failed", completed.stderr)
+
+    @unittest.skipUnless(
+        sys.platform == "darwin"
+        and platform.machine() == "arm64"
+        or sys.platform.startswith("linux")
+        and platform.machine() == "x86_64",
+        "native Unix runtime test requires a supported target",
+    )
+    def test_unix_temporary_work_cleanup_failure_does_not_emit_success_result(self) -> None:
+        """A failed removal of the temporary work directory must suppress the result."""
+        with _temporary_directory() as temp:
+            root = Path(temp).resolve()
+            artifact = self._artifact(root)
+            bundle, checksum, _ = self._bundle(root, artifact)
+            env = dict(
+                os.environ,
+                PATH=f"{fail_temporary_work_removal(root)}:{os.environ['PATH']}",
+            )
+
+            completed = self._run(bundle, checksum, artifact, mode="dry-run", env=env)
+
+            self.assertEqual(completed.returncode, 2, completed.stderr)
+            self.assertEqual(completed.stdout, "")
+            self.assertIn("cleanup failed (temporary work)", completed.stderr)
+            self.assertNotIn("rollback failed", completed.stderr)
+
+    @unittest.skipUnless(
+        sys.platform == "darwin"
+        and platform.machine() == "arm64"
+        or sys.platform.startswith("linux")
+        and platform.machine() == "x86_64",
+        "native Unix runtime test requires a supported target",
+    )
+    def test_unix_repair_keeps_previous_release_when_new_release_remains(self) -> None:
+        """Never move the previous release into a new release that could not be removed."""
+        with _temporary_directory() as temp:
+            root = Path(temp).resolve()
+            artifact = self._artifact(root)
+            bundle, checksum, state = self._bundle(root, artifact)
+            installed = self._run(bundle, checksum, artifact, mode="install")
+            self.assertEqual(installed.returncode, 0, installed.stderr)
+            managed = state.parent.parent
+            release = managed / "releases/1.0.0"
+            (release / "tool").write_bytes(b"damaged")
+            fake_bin = root / "fake-bin"
+            fake_bin.mkdir()
+            for command, blocked in (("mv", state), ("rm", release)):
+                fake = fake_bin / command
+                fake.write_text(
+                    "#!/bin/sh\n"
+                    f'for arg do [ "$arg" = "{blocked}" ] && exit 1; done\n'
+                    f'exec /bin/{command} "$@"\n',
+                    encoding="utf-8",
+                )
+                fake.chmod(0o755)
+            env = dict(os.environ, PATH=f"{fake_bin}:{os.environ['PATH']}")
+
+            failed = self._run(bundle, checksum, artifact, mode="repair", env=env)
+
+            self.assertEqual(failed.returncode, 2, failed.stderr)
+            self.assertIn("rollback failed (new release)", failed.stderr)
+            self.assertIn("rollback failed (previous release restore)", failed.stderr)
+            self.assertEqual([path.name for path in release.iterdir()], ["tool"])
+            kept = list(managed.glob(".previous-release.*/release/tool"))
+            self.assertEqual([path.read_bytes() for path in kept], [b"damaged"])
+            self.assertFalse((managed / "install.lock").exists())
+
+    @unittest.skipUnless(
+        sys.platform == "darwin"
+        and platform.machine() == "arm64"
+        or sys.platform.startswith("linux")
+        and platform.machine() == "x86_64",
+        "native Unix runtime test requires a supported target",
+    )
+    def test_unix_previous_release_directory_cleanup_failure_is_not_rollback(self) -> None:
+        """Report the unused previous-release directory as a cleanup failure."""
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            managed = root / "managed"
+            bundle_root = root / "bundle"
+            bundle_root.mkdir()
+            artifact = self._artifact(bundle_root)
+            bundle, checksum, _ = self._bundle(
+                bundle_root, artifact, managed_root=managed
+            )
+            installed = self._run(bundle, checksum, artifact, mode="install")
+            self.assertEqual(installed.returncode, 0, installed.stderr)
+            release_binary = managed / "releases/1.0.0/tool"
+            release_binary.write_bytes(b"damaged")
+            fake_bin = root / "fake-bin"
+            fake_bin.mkdir()
+            # Staging fails after the previous-release directory is created and before the release moves.
+            fake_tar = fake_bin / "tar"
+            fake_tar.write_text(
+                "#!/bin/sh\n"
+                'for argument do case $argument in *.staging.*) exit 1 ;; esac; done\n'
+                f'exec {shutil.which("tar")} "$@"\n',
+                encoding="utf-8",
+            )
+            fake_tar.chmod(0o755)
+            fake_rmdir = fake_bin / "rmdir"
+            fake_rmdir.write_text(
+                "#!/bin/sh\n"
+                'case "$1" in *.previous-release.*) exit 1 ;; esac\n'
+                'exec /bin/rmdir "$@"\n',
+                encoding="utf-8",
+            )
+            fake_rmdir.chmod(0o755)
+            env = dict(os.environ, PATH=f"{fake_bin}:{os.environ['PATH']}")
+
+            failed = self._run(bundle, checksum, artifact, mode="repair", env=env)
+
+            self.assertEqual(failed.returncode, 2, failed.stderr)
+            self.assertEqual(failed.stdout, "")
+            self.assertIn("staging failed", failed.stderr)
+            self.assertIn("cleanup failed (previous release cleanup)", failed.stderr)
+            self.assertNotIn("rollback failed", failed.stderr)
+            self.assertEqual(release_binary.read_bytes(), b"damaged")
 
     @unittest.skipUnless(
         sys.platform == "darwin"
@@ -1861,6 +2107,55 @@ class RuntimeInstallerTest(unittest.TestCase):
 
     @unittest.skipUnless(sys.platform == "win32", "requires Windows runtime")
     def test_windows_state_write_failure_restores_pointer_and_state(self) -> None:
+        """Restore activation and state, and name a restore step that fails."""
+        for restore_fails in (False, True):
+            with self.subTest(restore_fails=restore_fails), _temporary_directory() as temp:
+                root = Path(temp).resolve()
+                artifact = root / "tool.zip"
+                with zipfile.ZipFile(artifact, "w") as archive:
+                    archive.writestr("tool.exe", b"binary")
+                bundle, checksum, state = self._bundle(root, artifact)
+                installed = self._run(bundle, checksum, artifact, mode="install")
+                self.assertEqual(installed.returncode, 0, installed.stderr)
+                pointer = state.parent.parent / "current"
+                previous_pointer = pointer.read_bytes()
+                previous_state = state.read_bytes()
+                binary = state.parent.parent / "releases/1.0.0/tool.exe"
+                previous_binary = binary.read_bytes()
+                upgrade, upgrade_checksum, _ = self._bundle(root, artifact, version="2.0.0")
+                script_path = upgrade / "installer.ps1"
+                script_checksum = _sha(script_path)
+                failed = self._run(
+                    upgrade, upgrade_checksum, artifact, mode="upgrade",
+                    windows_fixture=(
+                        # Deny replacement; rollback writes succeed only when the handle shares them.
+                        f"$stateHandle = [IO.File]::Open({self._ps_quote(state)}, "
+                        "[IO.FileMode]::Open, [IO.FileAccess]::Read, "
+                        f"[IO.FileShare]::{'Read' if restore_fails else 'ReadWrite'})",
+                        "if ($null -ne $stateHandle) { $stateHandle.Dispose() }",
+                    ),
+                )
+                self.assertEqual(failed.returncode, 2, failed.stderr)
+                self.assertIn('"Replace"', failed.stderr)
+                if restore_fails:
+                    self.assertIn("rollback failed (state)", failed.stderr)
+                    self.assertNotIn("rollback failed (pointer)", failed.stderr)
+                else:
+                    self.assertNotIn("rollback failed", failed.stderr)
+                self.assertEqual(_sha(script_path), script_checksum)
+                self.assertEqual(pointer.read_bytes(), previous_pointer)
+                self.assertEqual(state.read_bytes(), previous_state)
+                self.assertEqual(binary.read_bytes(), previous_binary)
+                self.assertFalse((binary.parent.parent / "2.0.0").exists())
+                self.assertFalse((state.parent.parent / "install.lock").exists())
+                self.assertFalse(list(state.parent.glob(".install-state-*.tmp")))
+
+    @unittest.skipUnless(
+        sys.platform == "win32",
+        "PowerShell runtime test requires Windows",
+    )
+    def test_windows_lock_cleanup_failure_does_not_emit_success_result(self) -> None:
+        """A failed lock removal must suppress the unchanged result."""
         with _temporary_directory() as temp:
             root = Path(temp).resolve()
             artifact = root / "tool.zip"
@@ -1869,33 +2164,29 @@ class RuntimeInstallerTest(unittest.TestCase):
             bundle, checksum, state = self._bundle(root, artifact)
             installed = self._run(bundle, checksum, artifact, mode="install")
             self.assertEqual(installed.returncode, 0, installed.stderr)
-            pointer = state.parent.parent / "current"
-            previous_pointer = pointer.read_bytes()
-            previous_state = state.read_bytes()
-            binary = state.parent.parent / "releases/1.0.0/tool.exe"
-            previous_binary = binary.read_bytes()
-            upgrade, upgrade_checksum, _ = self._bundle(root, artifact, version="2.0.0")
-            script_path = upgrade / "installer.ps1"
-            script_checksum = _sha(script_path)
-            failed = self._run(
-                upgrade, upgrade_checksum, artifact, mode="upgrade",
+            completed = self._run(
+                bundle, checksum, artifact, mode="install",
                 windows_fixture=(
-                    # Deny replacement while allowing reads and rollback writes.
-                    f"$stateHandle = [IO.File]::Open({self._ps_quote(state)}, "
-                    "[IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)",
-                    "if ($null -ne $stateHandle) { $stateHandle.Dispose() }",
+                    f"$managedRoot = {self._ps_quote(state.parent.parent)}\n"
+                    "$originalAcl = Get-Acl -LiteralPath $managedRoot\n"
+                    "$blockedAcl = Get-Acl -LiteralPath $managedRoot\n"
+                    "$identity = [Security.Principal.WindowsIdentity]::GetCurrent().User\n"
+                    # An unchanged install deletes only the lock below the managed root.
+                    "$rule = [Security.AccessControl.FileSystemAccessRule]::new("
+                    "$identity, [Security.AccessControl.FileSystemRights]'Delete, DeleteSubdirectoriesAndFiles', "
+                    "[Security.AccessControl.InheritanceFlags]::ObjectInherit, "
+                    "[Security.AccessControl.PropagationFlags]::None, "
+                    "[Security.AccessControl.AccessControlType]::Deny)\n"
+                    "$blockedAcl.AddAccessRule($rule)\n"
+                    "Set-Acl -LiteralPath $managedRoot -AclObject $blockedAcl",
+                    "if ($null -ne $originalAcl) { "
+                    "Set-Acl -LiteralPath $managedRoot -AclObject $originalAcl }",
                 ),
             )
-            self.assertEqual(failed.returncode, 2, failed.stderr)
-            self.assertIn('"Replace"', failed.stderr)
-            self.assertNotIn("rollback failed", failed.stderr)
-            self.assertEqual(_sha(script_path), script_checksum)
-            self.assertEqual(pointer.read_bytes(), previous_pointer)
-            self.assertEqual(state.read_bytes(), previous_state)
-            self.assertEqual(binary.read_bytes(), previous_binary)
-            self.assertFalse((binary.parent.parent / "2.0.0").exists())
-            self.assertFalse((state.parent.parent / "install.lock").exists())
-            self.assertFalse(list(state.parent.glob(".install-state-*.tmp")))
+            self.assertEqual(completed.returncode, 2, completed.stderr)
+            self.assertEqual(completed.stdout, "")
+            self.assertIn("cleanup failed (lock file)", completed.stderr)
+            self.assertNotIn("rollback failed", completed.stderr)
 
     @unittest.skipUnless(
         sys.platform == "win32",

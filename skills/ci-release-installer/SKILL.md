@@ -1,6 +1,8 @@
 ---
 name: ci-release-installer
 description: CIで組み立ててReleaseへ公開するインストーラ（GitHub Release asset、Packages、npm・Mavenなどから資材を取得するもの）とインストールスクリプトの設計・作成・修正・レビュー・監査、READMEのインストール・アンインストール手順と対応スキルの導入案内の作成・簡素化、提供元の固定runtimeを使う製品宣言とCI接続の検証で、配布物検証、冪等性、既存データ保護、rollback、安全な設定読取を整理するときに使う。
+metadata:
+  repository: https://github.com/a3-suite/a3-ci-github
 ---
 
 # ci-release-installer / SKILL
@@ -15,23 +17,28 @@ CIで組み立ててReleaseへ公開するインストーラが、GitHub 管理�
 ## 責務境界
 - 所有: インストーラ成果物の設計、実装、レビューと、作成済み、導入判断が `required`、または project SSOT で採用済みの場合の適合監査。`required` 判定や採用済みという事実は、実装または修正の許可を意味しない
 - 非対象: installer を導入すべきかの推奨判断（repository-audit スキル）と採否（project SSOT）
-- 非対象: installer asset を組み立てる workflow の trigger、job、権限、cache、release publish 手順（ci スキル）
+- 非対象: installer asset を組み立てる workflow の trigger、job、権限、cache、release publish 手順（ci-github スキル）
 - 非対象: installer が配置または生成する runtime script の起動・service manager・health 境界（runtime-script スキル）
 - 非対象: OS やパッケージマネージャ固有の詳細手順
 - 非対象: 個別アプリケーションのリリース仕様そのもの
 
 ## 関連スキル
 - 必須: post-artifact-review, audit
-- 任意: ci-github, root-docs, repository-audit, runtime-script, env, secret-management, temp-management, review, test, ci, a3-lint, dependency-selection, module-boundary-design
+- 任意: ci-github, root-docs, repository-audit, runtime-script, env, secret-management, temp-management, review, test, a3-lint, dependency-selection, module-boundary-design
 
 ## トリガー＆アクション
 ### インストーラを作成・修正したい
 - 実装前にuse case契約で標準runtimeの適用範囲を確認する。適用できる場合は製品宣言だけを作り、提供元の固定runtimeへ委譲する。
 - 既存インストーラがある場合も、共通契約と適用可能なテンプレートに沿う汎用インストーラへ変更できるかを先に検討する。
+- 標準runtimeでは満たせない製品要件がある場合だけ、「標準runtimeで満たせないインストーラを設計・修正したい」へ進む。
+- 成果物: インストーラセットアップガイドの「完了とCI側への引き渡し」を満たす、標準runtimeへ委譲する製品宣言。標準runtimeで満たせない場合は、その製品要件と根拠
+- 参照: references/installer-use-case-contract.reference.yml
+- 参照: references/use-standard-installer.guide.md
+
+### 標準runtimeで満たせないインストーラを設計・修正したい
 - 対象環境へ収束させる最小責務を決める。
 - 入力固定、staging、切替、rollback、データ保護、検証を順に設計する。
-- 成果物: インストーラ作成ガイドの「完了確認」の適用項目を満たす、標準runtimeへ委譲する製品宣言、または設計・実装したインストーラ
-- 参照: references/installer-use-case-contract.reference.yml
+- 成果物: インストーラ作成ガイドの「完了確認」の適用項目を満たす、設計・実装したインストーラ
 - 参照: references/define-installer.guide.md
 
 ### runtime / package ecosystem overlay を整理したい
@@ -56,8 +63,8 @@ CIで組み立ててReleaseへ公開するインストーラが、GitHub 管理�
 - 参照: references/define-installer.guide.md
 
 ### CI で組み立てる installer asset の境界を整理したい
-- installer 側では asset 契約、checksum、manifest 固定、provenance、組立後検証の証跡を整理し、workflow 実装は ci スキルへ委譲する。
-- 成果物: インストーラasset組立証跡契約とCIへの委譲範囲の対応を確認できる、installer 側の asset 契約と証跡要件、ci スキルへ委譲する範囲
+- installer 側では asset 契約、checksum、manifest 固定、provenance、組立後検証の証跡を整理し、workflow 実装は ci-github スキルへ委譲する。
+- 成果物: インストーラasset組立証跡契約とCIへの委譲範囲の対応を確認できる、installer 側の asset 契約と証跡要件、ci-github スキルへ委譲する範囲
 - 参照: references/define-installer.guide.md
 - 参照: references/installer-asset-assembly-evidence-contract.reference.md
 

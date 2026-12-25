@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { describe, expect, test, vi } from 'vitest';
 import { parse } from 'yaml';
 import { supplementalOwnerAdapterEntrypoint, validateCaller, validateReleasePublicationFlow } from '../publication-validation.ts';
-import { createReport } from '../validation-report.ts';
+import { createInspectionContext, createReport } from '../validation-report.ts';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stringify } from 'yaml';
@@ -59,8 +59,7 @@ describe("contract.ci-preset-assurance.verification", () => {
       const run = (value) => {
         fs.writeFileSync(filename, stringify(value));
         const report = createReport();
-        inspectWorkflowAsset({ root, registry, parsed: new Map(), report,
-          actionByPath: new Map(registry.actionTargets.map(target => [`${registry.actionRepository}/${target.actionPath}`, target])) }, preset, asset, new Set());
+        inspectWorkflowAsset(createInspectionContext(root, registry, report), preset, asset, new Set());
         return report;
       };
       expect(run(workflow).missingSettings.some(item => item.path === '.ci/trusted/ci-release-publish.sh')).toBe(false);
@@ -251,7 +250,7 @@ describe("publication-validation", () => {
       const root = fs.mkdtempSync(path.join(parent, 'publication-control-'));
       t.onTestFinished(() => fs.rmSync(root, { recursive: true, force: true }));
       const registry = loadRegistry(createReport());
-      for (const kind of ['release', 'package']) {
+      for (const kind of ['release', 'asset-release', 'package']) {
         const preset = registry.presets.find(item => item.id === `${kind}-publication`);
         const asset = preset.workflowAssets.find(item => item.id === `${kind}-publication`) ?? { id: `${kind}-publication`, source: `.github/workflows/ci-${kind}-publication.yml`, destination: `.github/workflows/${kind}-publication.yml` };
         const filename = path.join(root, asset.destination);
@@ -262,14 +261,13 @@ describe("publication-validation", () => {
           fs.writeFileSync(file, stringify(workflow));
           const report = createReport();
           const observed = new Set();
-          inspectWorkflowAsset({ root, registry, parsed: new Map(), report,
-            actionByPath: new Map(registry.actionTargets.map(target => [`${registry.actionRepository}/${target.actionPath}`, target])) }, preset, selected, observed);
+          inspectWorkflowAsset(createInspectionContext(root, registry, report), preset, selected, observed);
           expect(observed.has('ci-workflow-identity')).toBe(false);
           return report;
         };
         const baseline = run(original);
         expect(baseline.mismatches.some(item => /publication control|trusted control checkout/.test(item.message))).toBe(false);
-        const entryJob = kind === 'release' ? 'authority' : 'publish';
+        const entryJob = kind === 'package' ? 'publish' : 'authority';
         for (const mutate of [
           job => { job.steps.shift(); },
           job => { job.steps[0].id = 'other'; },
@@ -284,7 +282,7 @@ describe("publication-validation", () => {
           mutate(changed.jobs[entryJob]);
           expect(run(changed).mismatches.some(item => item.message.startsWith('publication control drift:')), `${kind}: ${mutate}`).toBeTruthy();
         }
-        for (const jobName of kind === 'release' ? ['authority', 'quality', 'assemble', 'publish'] : ['publish']) {
+        for (const jobName of kind === 'package' ? ['publish'] : ['authority', 'quality', 'assemble', 'publish']) {
           for (const mutate of [
             (job, index) => { job.steps[index].with.ref = '${{ inputs.source_sha }}'; },
             (job, index) => { job.steps[index].with.ref = '${{ github.workflow_sha || github.sha }}'; },
@@ -318,7 +316,7 @@ describe("publication-validation", () => {
           }
         }
         const callerAsset = preset.workflowAssets.find(item => item.id === `${kind}-publication-caller`);
-        const caller = parse(fs.readFileSync(path.join(repository, `workflows/${kind}/${kind}-publication-caller.yml`), 'utf8'));
+        const caller = parse(fs.readFileSync(path.join(repository, callerAsset.source), 'utf8'));
         for (const ref of [`./.github/workflows/other.yml`, `example/provider/.github/workflows/${kind}-publication.yml@main`]) {
           const changed = structuredClone(caller);
           changed.jobs.publish.uses = ref;
@@ -339,7 +337,7 @@ describe("publication-validation", () => {
       const asset = preset.workflowAssets.find(item => item.id === 'release-publication-caller');
       const caller = parse(fs.readFileSync(path.join(repository, 'workflows/release/release-publication-caller.yml'), 'utf8'));
       Object.assign(caller.jobs.publish.with, {
-        runner: 'ubuntu-24.04', 'language-profile': 'rust', 'release-implementation': 'rust-cli-release',
+        'jq-version': '1.7.1', runner: 'ubuntu-24.04', 'language-profile': 'rust', 'release-implementation': 'rust-cli-release',
         'standard-bundle-id': 'rust-cargo-quality', 'adapter-descriptor': '', 'platform-manifest': '.ci/platform-manifest.yml',
         supplemental_release_asset_enabled: false, supplemental_release_asset_owner_contract: '__unset__',
         supplemental_release_asset_implementation: 'owner-adapter', supplemental_release_asset_config_path: '__unset__',
@@ -351,12 +349,12 @@ describe("publication-validation", () => {
       const run = (value) => {
         fs.writeFileSync(filename, stringify(value));
         const report = createReport();
-        const parsed = new Map();
+        const context = createInspectionContext(root, registry, report);
+        const { parsed } = context;
         const observed = new Set();
-        inspectWorkflowAsset({ root, registry, parsed, report,
-          actionByPath: new Map(registry.actionTargets.map(target => [`${registry.actionRepository}/${target.actionPath}`, target])) }, preset, asset, observed);
-        validateCaller(asset.destination, value, parsed, report);
-        validateQualityPreset({ root, registry, parsed, report }, preset);
+        inspectWorkflowAsset(context, preset, asset, observed);
+        validateCaller(asset.destination, value, parsed, () => undefined, report);
+        validateQualityPreset(context, preset);
         return { report, parsed, observed };
       };
       const pending = run(caller);
@@ -381,6 +379,8 @@ describe("publication-validation", () => {
         value => { value.jobs.publish.with.runner = '${{ github.event.workflow_run.head_branch }}'; },
         value => { value.jobs.publish.with['release-implementation'] = '${{ inputs.implementation }}'; },
         value => { value.jobs.publish.with['jq-version'] = '${{ github.event.workflow_run.head_branch }}'; },
+        value => { value.jobs.publish.with['jq-version'] = 'latest'; },
+        value => { value.jobs.publish.with['jq-version'] = ''; },
         value => { value.jobs.publish.with.supplemental_release_asset_enabled = '${{ inputs.enabled }}'; },
         value => { value.jobs.publish.with.supplemental_release_asset_owner_contract = '${{ inputs.contract }}'; },
         value => { value.jobs.publish.with.undeclared = 'value'; },
@@ -427,10 +427,9 @@ describe("publication-validation", () => {
       fs.copyFileSync(path.join(repository, request.source), path.join(root, request.destination));
       const run = (value) => {
         fs.writeFileSync(filename, stringify(value));
-        const report = createReport(); const parsed = new Map(); const observed = new Set();
-        inspectWorkflowAsset({ root, registry, parsed, report,
-          actionByPath: new Map(registry.actionTargets.map(target => [`${registry.actionRepository}/${target.actionPath}`, target])) }, preset, asset, observed);
-        validateCaller(asset.destination, value, parsed, report);
+        const report = createReport(); const context = createInspectionContext(root, registry, report); const { parsed } = context; const observed = new Set();
+        inspectWorkflowAsset(context, preset, asset, observed);
+        validateCaller(asset.destination, value, parsed, () => undefined, report);
         return { report, parsed, observed };
       };
       expect(run(caller).report.missingSettings.some(item => item.message.includes('publication reusable workflow is pending-release'))).toBeTruthy();
@@ -452,6 +451,8 @@ describe("publication-validation", () => {
         value => { value.jobs.publish.with.runner = '${{ github.event.workflow_run.head_branch }}'; },
         value => { value.jobs.publish.with['gh-version'] = '${{ inputs.tool }}'; },
         value => { value.jobs.publish.with['jq-version'] = false; },
+        value => { value.jobs.publish.with['jq-version'] = 'latest'; },
+        value => { value.jobs.publish.with['gh-version'] = '2.65'; },
         value => { value.jobs.publish.with.undeclared = 'value'; },
         value => { value.jobs.prepare.with.runner = '${{ github.event.workflow_run.head_branch }}'; },
         value => { value.jobs.prepare.with.runner = 'ubuntu-latest'; },
@@ -502,9 +503,7 @@ describe("publication-validation", () => {
         caller.jobs.publish.with.release_skills_config_path = value;
         fs.writeFileSync(filename, stringify(caller));
         const report = createReport();
-        const parsed = new Map();
-        inspectWorkflowAsset({ root, registry, parsed, report,
-          actionByPath: new Map(registry.actionTargets.map(target => [`${registry.actionRepository}/${target.actionPath}`, target])) }, preset, asset, new Set());
+        inspectWorkflowAsset(createInspectionContext(root, registry, report), preset, asset, new Set());
         const workflows = model();
         workflows.get(asset.destination).jobs.publish.with.release_skills_config_path = value;
         const flow = inspect(workflows);
@@ -538,7 +537,7 @@ describe("publication-validation", () => {
         const workflows = model();
         workflows.get(callerPath).jobs.publish.with.release_skills_config_path = value;
         const report = createReport();
-        collectSemanticCandidates(root, [], [], new Map([[callerPath, workflows.get(callerPath)]]), registry, report);
+        collectSemanticCandidates(root, [], [], new Map([[callerPath, workflows.get(callerPath)]]), [], registry, report);
         return report.semanticCandidates.filter(item => item.kind === 'unclassified-directory-asset').map(item => item.path);
       };
       // Act
@@ -570,7 +569,7 @@ describe("publication-validation", () => {
         const workflows = model();
         Object.assign(workflows.get(callerPath).jobs.publish.with, { supplemental_release_asset_enabled: true, supplemental_release_asset_owner_contract: 'installer.asset-assembly-evidence-contract', supplemental_release_asset_implementation: 'standard-installer', supplemental_release_asset_config_path: configPath });
         const report = createReport();
-        collectSemanticCandidates(root, [], [], new Map([[callerPath, workflows.get(callerPath)]]), registry, report);
+        collectSemanticCandidates(root, [], [], new Map([[callerPath, workflows.get(callerPath)]]), [], registry, report);
         return report.semanticCandidates.filter(item => item.kind === 'unclassified-directory-asset').map(item => item.path);
       };
       // Act

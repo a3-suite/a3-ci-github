@@ -21,18 +21,8 @@ test_maps:
           - selective-distribution-incomplete-selection-preserves-tree
   - contract_id: contract.ci-selective-distribution.delivery
     tests:
-      - path: runtime/distribution/tests/selective-distribution.test.mjs
-        symbol: contract.ci-selective-distribution.delivery > selective-distribution > manifest validation rejects malformed authority identity files and dependency references
-        partition: runtime-context.failure-diagnostic-required
-        guarantees:
-          - diagnostic-failure-stage-delivery
       - path: tests/runtime-failure-diagnostics.test.mjs
         symbol: runtime failure diagnostics > distribution delivery rejection preserves state and diagnostic context
-        partition: runtime-context.failure-diagnostic-required
-        guarantees:
-          - diagnostic-failure-stage-delivery
-      - path: runtime/distribution/tests/selective-distribution.test.mjs
-        symbol: contract.ci-selective-distribution.delivery > selective-distribution-delivery > fetch retains validation failure and cached files when lock and staging cleanup fail
         partition: runtime-context.failure-diagnostic-required
         guarantees:
           - diagnostic-failure-stage-delivery
@@ -78,6 +68,7 @@ test_maps:
         guarantees:
           - selective-distribution-invalid-source-rejected
           - rejected-fetch-preserves-consumer-tree
+          - diagnostic-failure-stage-delivery
       - path: runtime/distribution/tests/selective-distribution.test.mjs
         symbol: contract.ci-selective-distribution.delivery > selective-distribution-delivery > fetch preserves the prior cache when cleanup rejects a cache extension
         partition: runtime-context.selective-distribution-fetch-lock-failed
@@ -90,6 +81,7 @@ test_maps:
         guarantees:
           - selective-distribution-invalid-source-rejected
           - rejected-fetch-preserves-consumer-tree
+          - diagnostic-failure-stage-delivery
       - path: runtime/distribution/tests/selective-distribution.test.mjs
         symbol: contract.ci-selective-distribution.delivery > selective-distribution > remote manifest loading confines the Release URL and release tag mapping
         partition: runtime-context.selective-distribution-source-invalid
@@ -102,6 +94,7 @@ test_maps:
         guarantees:
           - selective-distribution-invalid-source-rejected
           - outside-project-files-preserved
+          - diagnostic-failure-stage-delivery
       - path: runtime/distribution/tests/selective-distribution.test.mjs
         symbol: contract.ci-selective-distribution.delivery > selective-distribution-delivery > remote fetch rejects invalid redirect and transport responses without publishing consumer assets
         partition: runtime-context.selective-distribution-source-invalid
@@ -122,6 +115,7 @@ test_maps:
         guarantees:
           - selective-distribution-invalid-source-rejected
           - rejected-fetch-preserves-consumer-tree
+          - diagnostic-failure-stage-delivery
   - contract_id: contract.ci-selective-distribution.verification
     tests:
       - path: runtime/distribution/tests/selective-distribution.process.test.mjs
@@ -178,10 +172,6 @@ test_maps:
         guarantees:
           - distribution-release-generation-rejected
           - rejected-generation-preserves-output-destination
-      - path: runtime/distribution/tests/selective-distribution.process.test.mjs
-        symbol: contract.ci-selective-distribution.delivery > selective-distribution > release generator rejects invalid version source and output boundaries
-        partition: runtime-context.failure-diagnostic-required
-        guarantees:
           - diagnostic-failure-stage-release-generation
       - path: runtime/distribution/tests/selective-distribution.process.test.mjs
         symbol: contract.ci-selective-distribution.delivery > selective-distribution > release generator reports the argument validation stage when the output option is missing
@@ -192,11 +182,6 @@ test_maps:
     tests:
       - path: tests/runtime-failure-diagnostics.test.mjs
         symbol: runtime failure diagnostics > distribution-publication rejects invalid invocation with retained shell failure context
-        partition: runtime-context.failure-diagnostic-required
-        guarantees:
-          - diagnostic-failure-stage-publication
-      - path: runtime/repository/tests/manage-distribution-release.test.mjs
-        symbol: contract.ci-selective-distribution.publication > repository-selective-distribution-release > publication failure diagnostics record the failed stage for upload, readback and finalize
         partition: runtime-context.failure-diagnostic-required
         guarantees:
           - diagnostic-failure-stage-publication
@@ -218,6 +203,7 @@ test_maps:
         guarantees:
           - selective-distribution-publication-failure-exposed
           - release-not-created
+          - diagnostic-failure-stage-publication
       - path: runtime/repository/tests/manage-distribution-release.test.mjs
         symbol: contract.ci-selective-distribution.publication > repository-selective-distribution-release > publication rejects notes that differ from an existing Release and keeps its body
         partition: runtime-context.selective-distribution-publication-rejected-existing-release-notes-mismatch
@@ -225,12 +211,14 @@ test_maps:
           - selective-distribution-publication-failure-exposed
           - release-not-created
           - rejected-publication-preserves-release-body
+          - diagnostic-failure-stage-publication
       - path: runtime/repository/tests/manage-distribution-release.test.mjs
         symbol: contract.ci-selective-distribution.publication > repository-selective-distribution-release > publication failing before finalize leaves the Release a draft that is not published
         partition: runtime-context.selective-distribution-publication-failed-before-finalize
         guarantees:
           - selective-distribution-publication-failure-exposed
           - failed-publication-not-published
+          - diagnostic-failure-stage-publication
       - path: runtime/repository/tests/manage-distribution-release.test.mjs
         symbol: contract.ci-selective-distribution.publication > repository-selective-distribution-release > publication rejects a body changed after finalize
         partition: runtime-context.selective-distribution-publication-invalid
@@ -241,6 +229,7 @@ test_maps:
         partition: runtime-context.selective-distribution-publication-invalid
         guarantees:
           - selective-distribution-publication-failure-exposed
+          - diagnostic-failure-stage-publication
       - path: runtime/repository/tests/manage-distribution-release.test.mjs
         symbol: contract.ci-selective-distribution.publication > repository-selective-distribution-release > publication rejects asset bytes changed during finalize
         partition: runtime-context.selective-distribution-publication-invalid
@@ -265,20 +254,12 @@ test_maps:
         partition: runtime-context.selective-distribution-readback-invalid
         guarantees:
           - selective-distribution-readback-failure-exposed
-      - path: runtime/repository/tests/manage-distribution-release.test.mjs
-        symbol: contract.ci-selective-distribution.publication > repository-selective-distribution-release > readback accepts the published Release and rejects changed notes, assets and identities
-        partition: runtime-context.failure-diagnostic-required
-        guarantees:
           - diagnostic-failure-stage-readback
       - path: runtime/repository/tests/manage-distribution-release.test.mjs
         symbol: contract.ci-selective-distribution.publication > repository-selective-distribution-release > readback rejects missing and draft Releases at release observation
         partition: runtime-context.selective-distribution-readback-invalid
         guarantees:
           - selective-distribution-readback-failure-exposed
-      - path: runtime/repository/tests/manage-distribution-release.test.mjs
-        symbol: contract.ci-selective-distribution.publication > repository-selective-distribution-release > readback rejects missing and draft Releases at release observation
-        partition: runtime-context.failure-diagnostic-required
-        guarantees:
           - diagnostic-failure-stage-readback
   - contract_id: contract.ci-selective-distribution.reference-update
     tests:
@@ -288,6 +269,7 @@ test_maps:
         guarantees:
           - selective-distribution-reference-update-rejected
           - rejected-reference-update-preserves-registry
+          - diagnostic-failure-stage-reference-update
       - path: runtime/repository/tests/single-release-binding-validation.test.mjs
         symbol: contract.ci-selective-distribution.publication > candidate application rejects closure changes without writing references
         partition: runtime-context.selective-distribution-reference-update-invalid
@@ -425,6 +407,7 @@ test_maps:
         partition: runtime-context.selective-distribution-provider-reference-check-invalid
         guarantees:
           - selective-distribution-provider-reference-check-rejected
+          - diagnostic-failure-stage-provider-reference-check
       - path: runtime/repository/tests/single-release-binding-validation.test.mjs
         symbol: contract.ci-selective-distribution.publication > single Release cannot validate an unexecutable fixed bundle or bypass execution checks
         partition: runtime-context.selective-distribution-provider-reference-check-invalid
@@ -465,15 +448,6 @@ test_maps:
         partition: runtime-context.selective-distribution-provider-reference-check-invalid
         guarantees:
           - selective-distribution-provider-reference-check-rejected
-      - path: runtime/repository/tests/single-release-binding-validation.test.mjs
-        symbol: contract.ci-selective-distribution.publication > single Release rejects an absent declared composite-unresolved entrypoint
-        partition: runtime-context.failure-diagnostic-required
-        guarantees:
-          - diagnostic-failure-stage-provider-reference-check
-      - path: runtime/repository/tests/single-release-binding-validation.test.mjs
-        symbol: contract.ci-selective-distribution.publication > single Release rejects stale workflow and installer bindings and invalid interfaces
-        partition: runtime-context.failure-diagnostic-required
-        guarantees:
           - diagnostic-failure-stage-provider-reference-check
       - path: runtime/repository/tests/single-release-binding-validation.test.mjs
         symbol: contract.ci-selective-distribution.publication > provider reference check identifies invalid arguments before repository binding
@@ -492,10 +466,6 @@ test_maps:
         partition: runtime-context.selective-distribution-release-dispatch-invalid
         guarantees:
           - selective-distribution-dispatch-rejected
-      - path: tests/workflow-contracts.process.test.mjs
-        symbol: contract.ci-selective-distribution.publication > repository-selective-distribution-release > repository release accepts only a dispatch from the requested release tag
-        partition: runtime-context.failure-diagnostic-required
-        guarantees:
           - diagnostic-failure-stage-release-dispatch
   - contract_id: contract.ci-selective-distribution.plan
     tests:
@@ -511,6 +481,7 @@ test_maps:
         guarantees:
           - selective-distribution-plan-request-rejected
           - rejected-plan-preserves-consumer-tree
+          - diagnostic-failure-stage-application
       - path: runtime/distribution/tests/selective-distribution.test.mjs
         symbol: contract.ci-selective-distribution.application > selective-distribution-application > plan exposes its digest actions and previously managed paths outside the selection
         partition: runtime-context.selective-distribution-plan-input-valid
@@ -528,21 +499,12 @@ test_maps:
         partition: runtime-context.selective-distribution-plan-input-valid
         guarantees:
           - plan-reports-conflicting-destinations
+          - independent-destination-binding
       - path: runtime/distribution/tests/selective-distribution.test.mjs
         symbol: contract.ci-selective-distribution.application > selective-distribution > plan reports a conflict for an existing destination without recorded ownership
         partition: runtime-context.selective-distribution-plan-input-valid
         guarantees:
           - plan-reports-conflicting-destinations
-      - path: runtime/distribution/tests/selective-distribution.test.mjs
-        symbol: contract.ci-selective-distribution.application > selective-distribution-application > plan reports a conflict without replacing an independently edited destination
-        partition: runtime-context.distribution-independent-destination-stable
-        guarantees:
-          - independent-destination-binding
-      - path: runtime/distribution/tests/selective-distribution.test.mjs
-        symbol: contract.ci-selective-distribution.application > selective-distribution-application > plan rejects malformed prior ownership locks before changing consumer state
-        partition: runtime-context.failure-diagnostic-required
-        guarantees:
-          - diagnostic-failure-stage-application
       - path: runtime/distribution/tests/selective-distribution.test.mjs
         symbol: contract.ci-selective-distribution.application > provider-pin-companion > missing prior distributions are classified without treating old schemas as current
         partition: runtime-context.selective-distribution-plan-input-invalid
@@ -561,6 +523,12 @@ test_maps:
         guarantees:
           - selective-distribution-plan-request-rejected
           - rejected-plan-preserves-consumer-tree
+          - diagnostic-failure-stage-application
+      - path: tests/runtime-failure-diagnostics.test.mjs
+        symbol: runtime failure diagnostics > distribution selection rejection preserves state and diagnostic context
+        partition: runtime-context.failure-diagnostic-required
+        guarantees:
+          - diagnostic-failure-stage-application
   - contract_id: contract.ci-selective-distribution.application
     tests:
       - path: runtime/distribution/tests/selective-distribution.test.mjs
@@ -581,66 +549,35 @@ test_maps:
         guarantees:
           - selective-distribution-conflict-rejected
           - rejected-application-preserves-consumer-tree
-      - path: runtime/distribution/tests/selective-distribution.test.mjs
-        symbol: contract.ci-selective-distribution.application > selective-distribution > partial apply restores prior writes when source changes
-        partition: runtime-context.selective-distribution-plan-changed
-        guarantees:
-          - selective-distribution-conflict-rejected
+          - diagnostic-failure-stage-application
       - path: runtime/distribution/tests/selective-distribution.test.mjs
         symbol: contract.ci-selective-distribution.application > selective-distribution > partial apply restores prior writes when source changes
         partition: runtime-context.distribution-partial-apply-restorable
         guarantees:
           - partial-apply-files-restored
-      - path: runtime/distribution/tests/selective-distribution.test.mjs
-        symbol: contract.ci-selective-distribution.application > selective-distribution > partial apply restores prior writes when source changes
-        partition: runtime-context.failure-diagnostic-required
-        guarantees:
           - diagnostic-failure-stage-application
-      - path: runtime/distribution/tests/selective-distribution.test.mjs
-        symbol: contract.ci-selective-distribution.application > selective-distribution > partial apply restores prior writes when manifest changes
-        partition: runtime-context.selective-distribution-plan-changed
-        guarantees:
           - selective-distribution-conflict-rejected
       - path: runtime/distribution/tests/selective-distribution.test.mjs
         symbol: contract.ci-selective-distribution.application > selective-distribution > partial apply restores prior writes when manifest changes
         partition: runtime-context.distribution-partial-apply-restorable
         guarantees:
           - partial-apply-files-restored
-      - path: runtime/distribution/tests/selective-distribution.test.mjs
-        symbol: contract.ci-selective-distribution.application > selective-distribution > partial apply restores prior writes when manifest changes
-        partition: runtime-context.failure-diagnostic-required
-        guarantees:
           - diagnostic-failure-stage-application
-      - path: runtime/distribution/tests/selective-distribution.test.mjs
-        symbol: contract.ci-selective-distribution.application > selective-distribution > partial apply restores prior writes when plan changes
-        partition: runtime-context.selective-distribution-plan-changed
-        guarantees:
           - selective-distribution-conflict-rejected
       - path: runtime/distribution/tests/selective-distribution.test.mjs
         symbol: contract.ci-selective-distribution.application > selective-distribution > partial apply restores prior writes when plan changes
         partition: runtime-context.distribution-partial-apply-restorable
         guarantees:
           - partial-apply-files-restored
-      - path: runtime/distribution/tests/selective-distribution.test.mjs
-        symbol: contract.ci-selective-distribution.application > selective-distribution > partial apply restores prior writes when plan changes
-        partition: runtime-context.failure-diagnostic-required
-        guarantees:
           - diagnostic-failure-stage-application
-      - path: runtime/distribution/tests/selective-distribution.test.mjs
-        symbol: contract.ci-selective-distribution.application > selective-distribution > partial apply restores prior writes when ownership changes
-        partition: runtime-context.selective-distribution-plan-changed
-        guarantees:
           - selective-distribution-conflict-rejected
       - path: runtime/distribution/tests/selective-distribution.test.mjs
         symbol: contract.ci-selective-distribution.application > selective-distribution > partial apply restores prior writes when ownership changes
         partition: runtime-context.distribution-partial-apply-restorable
         guarantees:
           - partial-apply-files-restored
-      - path: runtime/distribution/tests/selective-distribution.test.mjs
-        symbol: contract.ci-selective-distribution.application > selective-distribution > partial apply restores prior writes when ownership changes
-        partition: runtime-context.failure-diagnostic-required
-        guarantees:
           - diagnostic-failure-stage-application
+          - selective-distribution-conflict-rejected
       - path: runtime/distribution/tests/selective-distribution.test.mjs
         symbol: contract.ci-selective-distribution.application > selective-distribution > plan rejects unmanaged destination drift and apply rejects changed plan inputs
         partition: runtime-context.selective-distribution-application-conflict
@@ -669,10 +606,17 @@ test_maps:
         guarantees:
           - selective-distribution-conflict-rejected
       - path: runtime/distribution/tests/selective-distribution.test.mjs
-        symbol: contract.ci-selective-distribution.application > selective-distribution > application rejects changed or malformed plan bytes without writing
+        symbol: contract.ci-selective-distribution.application > selective-distribution > apply rejects a reused destination changed during the transaction and keeps the edit
         partition: runtime-context.selective-distribution-plan-changed
         guarantees:
           - selective-distribution-conflict-rejected
+          - independent-destination-binding
+      - path: runtime/distribution/tests/selective-distribution.test.mjs
+        symbol: contract.ci-selective-distribution.application > selective-distribution > application rejects changed or malformed plan bytes without writing
+        partition: runtime-context.selective-distribution-application-conflict
+        guarantees:
+          - selective-distribution-conflict-rejected
+          - rejected-application-preserves-consumer-tree
       - path: runtime/distribution/tests/selective-distribution.test.mjs
         symbol: contract.ci-selective-distribution.application > selective-distribution > apply rechecks destination ancestry immediately before writing
         partition: runtime-context.distribution-path-escapes-project-root
@@ -685,16 +629,15 @@ test_maps:
         guarantees:
           - selective-distribution-conflict-rejected
           - outside-project-files-preserved
+          - diagnostic-failure-stage-application
       - path: runtime/distribution/tests/selective-distribution.test.mjs
         symbol: contract.ci-selective-distribution.application > selective-distribution > partial apply failure restores files changed earlier in the transaction
         partition: runtime-context.distribution-partial-apply-restorable
         guarantees:
           - partial-apply-files-restored
-      - path: runtime/distribution/tests/selective-distribution.test.mjs
-        symbol: contract.ci-selective-distribution.application > selective-distribution > partial apply failure restores files changed earlier in the transaction
-        partition: runtime-context.distribution-independent-destination-stable
-        guarantees:
+          - diagnostic-failure-stage-application
           - independent-destination-binding
+          - selective-distribution-conflict-rejected
       - path: tests/runtime-failure-diagnostics.test.mjs
         symbol: runtime failure diagnostics > distribution application rejection preserves state and diagnostic context
         partition: runtime-context.failure-diagnostic-required
@@ -702,12 +645,7 @@ test_maps:
           - diagnostic-failure-stage-application
       - path: runtime/distribution/tests/selective-distribution.test.mjs
         symbol: contract.ci-selective-distribution.application > selective-distribution > application rejects an ownership lock changed after planning
-        partition: runtime-context.failure-diagnostic-required
-        guarantees:
-          - diagnostic-failure-stage-application
-      - path: runtime/distribution/tests/selective-distribution.test.mjs
-        symbol: contract.ci-selective-distribution.application > selective-distribution > partial apply failure restores files changed earlier in the transaction
-        partition: runtime-context.failure-diagnostic-required
+        partition: runtime-context.selective-distribution-plan-changed
         guarantees:
           - diagnostic-failure-stage-application
       - path: runtime/distribution/tests/selective-distribution.test.mjs
@@ -715,6 +653,21 @@ test_maps:
         partition: runtime-context.failure-diagnostic-required
         guarantees:
           - diagnostic-failure-stage-application
+      - path: runtime/distribution/tests/selective-distribution.test.mjs
+        symbol: contract.ci-selective-distribution.application > selective-distribution > partial apply restores prior writes when a later destination is redirected outside the project
+        partition: runtime-context.distribution-partial-apply-restorable
+        guarantees:
+          - selective-distribution-conflict-rejected
+          - partial-apply-files-restored
+          - outside-project-files-preserved
+          - diagnostic-failure-stage-application
+      - path: runtime/distribution/tests/selective-distribution.test.mjs
+        symbol: contract.ci-selective-distribution.application > selective-distribution > apply rejecting a redirected transaction root keeps an independently edited destination
+        partition: runtime-context.distribution-path-escapes-project-root
+        guarantees:
+          - outside-project-files-preserved
+          - independent-destination-binding
+          - selective-distribution-conflict-rejected
   - contract_id: contract.ci-selective-distribution.rollback
     tests:
       - path: runtime/distribution/tests/selective-distribution.test.mjs
@@ -735,11 +688,13 @@ test_maps:
         partition: runtime-context.distribution-path-escapes-project-root
         guarantees:
           - outside-project-files-preserved
+          - diagnostic-failure-stage-application
       - path: runtime/distribution/tests/selective-distribution.test.mjs
         symbol: contract.ci-selective-distribution.application > selective-distribution > rollback refuses to overwrite consumer changes made after apply
         partition: runtime-context.distribution-independent-destination-stable
         guarantees:
           - independent-destination-binding
+          - diagnostic-failure-stage-application
       - path: tests/runtime-failure-diagnostics.test.mjs
         symbol: runtime failure diagnostics > distribution rollback rejection preserves state and diagnostic context
         partition: runtime-context.failure-diagnostic-required
@@ -765,3 +720,9 @@ test_maps:
         partition: runtime-context.failure-diagnostic-required
         guarantees:
           - diagnostic-failure-stage-application
+      - path: runtime/distribution/tests/selective-distribution.test.mjs
+        symbol: contract.ci-selective-distribution.application > selective-distribution > rollback with one destination redirected outside the project keeps an independent edit of another destination
+        partition: runtime-context.distribution-path-escapes-project-root
+        guarantees:
+          - outside-project-files-preserved
+          - independent-destination-binding

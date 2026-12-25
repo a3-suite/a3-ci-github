@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 BUNDLE_ROOT = Path(__file__).resolve().parents[1]
@@ -112,20 +113,26 @@ class SharedWrapperRuntimeTest(unittest.TestCase):
             environment = self._environment(
                 root, "linux-x86_64", payload_log, mode="dry-run"
             )
-            # 末尾の改行だけを落とした切断は内容欠落ではないため除外する。
-            for offset in range(1, len(script) - tail_start - 1):
+
+            def run_cut(offset: int) -> tuple[bool, str]:
+                cut_log = root / f"payload-{offset}.log"
                 completed = subprocess.run(
                     ["sh"],
                     input=script[: tail_start + offset],
                     check=False,
                     capture_output=True,
-                    env=environment,
+                    env={**environment, "PAYLOAD_LOG": str(cut_log)},
                 )
+                return cut_log.exists(), completed.stderr.decode(errors="replace")
 
-                self.assertFalse(
-                    payload_log.exists(),
-                    f"cut offset {offset}: {completed.stderr.decode(errors='replace')}",
-                )
+            # 末尾の改行だけを落とした切断は内容欠落ではないため除外する。
+            offsets = range(1, len(script) - tail_start - 1)
+            with ThreadPoolExecutor(max_workers=4) as executor:
+                results = list(executor.map(run_cut, offsets))
+
+            self.assertGreater(len(results), 0)
+            for offset, (executed, stderr) in zip(offsets, results):
+                self.assertFalse(executed, f"cut offset {offset}: {stderr}")
 
     def _bundle(self, root: Path) -> tuple[Path, Path]:
         payload_dir = root / "payloads"

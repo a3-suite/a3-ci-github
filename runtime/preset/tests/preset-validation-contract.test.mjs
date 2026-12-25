@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 import { loadRegistry, parseYaml } from '../preset-registry.ts';
 import { writeCiAssetLock } from '../ci-asset-lock-plan.ts';
-import { createReport } from '../validation-report.ts';
+import { createInspectionContext, createReport } from '../validation-report.ts';
 import { validateQualityPreset } from '../quality-validation.ts';
 import { inspectWorkflowAsset } from '../workflow-validation.ts';
 import {
@@ -351,7 +351,7 @@ describe("contract.ci-preset-assurance.verification", () => {
         writeFileSync(path.join(root, workflowPath), JSON.stringify(changed));
         const before = snapshotTree(root); const report = createReport();
         // Act
-        validateQualityPreset({ root, registry, report, parsed: new Map() }, preset);
+        validateQualityPreset(createInspectionContext(root, registry, report), preset);
         // Assert
         const findings = [...report.missingSettings, ...report.mismatches];
         if (expected) expect(findings.some((item) => item.message.includes(expected)), `${label}: ${JSON.stringify(findings)}`).toBeTruthy();
@@ -378,7 +378,6 @@ describe("contract.ci-preset-assurance.verification", () => {
       const registry = loadRegistry(createReport());
       const callers = registry.presets.filter((preset) => ['quality-gate', 'quality-gate-profiles'].includes(preset.id))
         .flatMap((preset) => [...preset.workflowAssets, ...(preset.optionalWorkflowAssets ?? [])].map((asset) => ({ preset, asset })));
-      const actionByPath = new Map(registry.actionTargets.map((target) => [`${registry.actionRepository}/${target.actionPath}`, target]));
       const reported = callers.map(({ preset, asset }) => {
         const canonical = parseYaml(readFileSync(path.join(repositoryRoot, asset.source), 'utf8'), asset.source);
         mkdirSync(path.dirname(path.join(root, asset.destination)), { recursive: true });
@@ -386,7 +385,7 @@ describe("contract.ci-preset-assurance.verification", () => {
         return [canonical.on, Object.fromEntries(Object.entries(canonical.on).filter(([event]) => event !== 'workflow_dispatch'))].map((on) => {
           writeFileSync(path.join(root, asset.destination), JSON.stringify({ ...canonical, on }));
           const report = createReport();
-          inspectWorkflowAsset({ root, registry, report, parsed: new Map(), actionByPath }, preset, asset, new Set());
+          inspectWorkflowAsset(createInspectionContext(root, registry, report), preset, asset, new Set());
           return report.mismatches.filter((item) => item.message === 'required trigger workflow_dispatch is missing').map((item) => item.path);
         });
       });
@@ -424,7 +423,7 @@ describe("contract.ci-preset-assurance.verification", () => {
         writeFileSync(path.join(root, asset.destination), JSON.stringify(workflow));
         const before = snapshotTree(root); const report = createReport();
         // Act
-        inspectWorkflowAsset({ root, registry, report, parsed: new Map(), actionByPath: new Map(registry.actionTargets.map((t) => [`${registry.actionRepository}/${t.actionPath}`, t])) }, preset, asset, new Set());
+        inspectWorkflowAsset(createInspectionContext(root, registry, report), preset, asset, new Set());
         // Assert
         expect(report.mismatches.some((item) => item.path === `${asset.destination}:on.${event}` && item.message.startsWith('registered trigger extension')), label).toBe(rejected);
         if (rejected) {

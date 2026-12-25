@@ -2,17 +2,6 @@
 
 > この文書は GitHub Actions provider profile である。provider-neutral な trust boundary は `ci` スキルに従い、GitHub 固有の trigger、権限、workflow 起動方式を本スキルへ写像する。
 
-## 理解できること
-- CI runner の選定判断軸
-- self-hosted runner を使う条件
-- untrusted PR、merge gate check、post-merge verification の分離方針
-- trusted PR check の入力境界
-- trusted CI assets の bootstrap 方針
-- runner trust control の適用条件
-
-## 目的
-- CI runner の選定方針を一元化し、workflow 設計、review、audit、publish 例で同じ判断軸を使う。
-
 ## 適用条件
 - runner 選定と check 境界は、すべての CI workflow で確認する。
 - 未信頼入力を処理する、または self-hosted runner を使う場合は、runner 選定と check 境界の該当制約を適用する。
@@ -100,7 +89,7 @@
 - trusted CI control と操作対象 source は checkout path を分離し、操作対象 source 側の同名 script で authority 判定を置き換えられないようにする。
 - 操作対象sourceは未信頼として扱い、権限付きjobでは実行しない。
 - 操作対象sourceのbuild / validateはwrite権限のないjobへ分離し、権限付きjobへは検証済みのimmutable handoffだけを渡す。
-- 権限付きjobは操作対象sourceをcheckoutまたは実行せず、trusted CI control、検証済みplan、同一handoffだけを実行入力にする。公開対象ごとのidentity、inventory、登録手順は各owner契約に従う。
+- 権限付きjobは操作対象sourceをcheckoutまたは実行せず、trusted CI control、検証済みplan、同一handoffだけを実行入力にする。操作対象のidentityはverifierが出力した`source_sha`で固定する。公開対象ごとのidentity、inventory、登録手順は各owner契約に従う。
 - 手動 workflow では manual invocation authority と source trust を分離し、選択sourceを権限付きjobで実行しない。
 
 ### Action の実行境界
@@ -110,42 +99,3 @@
 - Action の `trust: read-only` は、その Action 自体が provider への write 副作用を持たないことを表し、write 権限を持つ job での実行許可を表さない。既定では、`contents: read` など必要最小限の権限を持つ非特権 job で実行する。
 - read-only provider access に credential が必要な場合も、credential の注入境界と禁止責務は registry の `actionization.candidateEligibility` に従う。
 - write 権限を持つ job で read-only Action を使う必要がある場合は、registry の対象 Action に `workflow-id/job-id` を `privilegedJobs` として完全一致で登録する。固定 SHA の trusted CI control、検証済み source identity / handoff、外部 write より前の入力検証を満たす接続だけを登録し、preflight は未登録の接続を停止する。Action の `trust` 値だけでは write 権限を付与しない。
-
-## チェックリスト
-- 適用条件に該当する項目だけを確認する。
-- [ ] runner 選定理由が trust boundary、OS / toolchain、isolation、availability、無料枠消費で説明できる
-- [ ] trust boundary / isolation より cost を優先していない
-- [ ] untrusted PR を self-hosted runner で実行しない
-- [ ] self-hosted runner を使う場合、信頼済み runner と隔離要件が明確である
-- [ ] trusted PR / untrusted PR の merge gate check と post-merge verification の境界が分離されている
-- [ ] `trusted` を PR 投稿者や head source の信頼判定として扱っていない
-- [ ] 配置した PR merge gate workflow がrequired対象となるすべての `pull_request` で起動し、job-level condition で実行対象を選んでいる
-- [ ] required対象の `pull_request` で workflow 自体を filter または commit message により skip していない
-- [ ] merge queue を使う場合、`merge_group` payload で成立する required check を用意している
-- [ ] post-merge verification を merge gate required check として扱っていない
-- [ ] trusted PR check の入力境界を満たしている
-- [ ] build cache を `trusted` の quality check だけで使い、`untrusted-pr` と権限付き workflow の job では使っていない
-- [ ] build cache の保存を default branch への push の成功した quality check に限っている
-- [ ] trusted CI assets は標準で base SHA から取得している
-- [ ] base の採用済み marker として `.ci/ci-assets.lock.json` の存在を使用している
-- [ ] marker がある base で対象資産の欠落を fail closed にしている
-- [ ] marker が無く対象資産も無い初回導入でだけ same-repo head を使用している
-- [ ] marker が無く対象資産がある不整合を fail にしている
-- [ ] fork PR で head fallback を許可していない
-- [ ] 標準 publication の入口、callee 参照、後続 job の成功依存が本章の trusted CI control 契約に従っている
-- [ ] trusted control の checkout と直後の HEAD 照合が本章の trusted CI control 契約に従っている
-- [ ] GitHub.com 以外では同等の caller context 契約を確認できない限り停止している
-- [ ] 権限付き workflow で request identity を検証し、操作対象sourceを実行していない
-- [ ] event ref 上の request workflow が source checkout、policy、authority 判定、publish 権限を持っていない
-- [ ] privileged workflow の orchestration が default branch または監査済み commit SHA から実行されている
-- [ ] request artifact の event / source SHA / ref を `workflow_run` payload と ref 規約へ照合している
-- [ ] 未信頼の context / step output / job output を inline shell script の `${{ }}` へ直接展開せず、`env` または Action input でデータとして渡している
-- [ ] 権限付き手動 workflow で、manual invocation authority と source trust を分離している
-- [ ] 権限付き workflow の authority 判定を trusted CI control から実行している
-- [ ] 権限付き job の操作対象を verifier が出力した `source_sha` で固定している
-- [ ] 権限付きjobが操作対象source、その依存、source由来scriptを実行せず、trusted CI controlと検証済みhandoffだけを入力にしている
-- [ ] write 権限を持つ job で使う a3 Action が、対象 Action の `privilegedJobs` に `workflow-id/job-id` で明示登録されている
-
-### 関連
-- `references/design-ci-workflow.guide.md`
-- `references/review-ci-workflow.guide.md`

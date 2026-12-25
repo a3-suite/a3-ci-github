@@ -1,6 +1,7 @@
 import { DiagnosticError } from '../diagnostics/failure.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
+import { FULL_SHA, RELEASE_TAG } from './preset-model.ts';
 
 export type AssetLockEntry = {
   path: string;
@@ -47,9 +48,6 @@ export type WriteAssetLockOptions = {
   resolveWithinRoot: (relativePath: string) => string;
   sha256: (absolutePath: string) => string;
 };
-
-export const FULL_SHA = /^[0-9a-f]{40}$/;
-export const RELEASE_TAG = /^v\d+\.\d+\.\d+$/;
 
 // Findings stay opaque to the writer; diagnostics keep only paths in repository-relative form.
 const relativePath = (value: unknown): string => typeof value === 'string' && /^(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+$/.test(value) && !value.split('/').includes('..') ? value : 'invalid-format';

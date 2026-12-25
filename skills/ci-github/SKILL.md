@@ -1,6 +1,8 @@
 ---
 name: ci-github
 description: GitHub Actions向けCIの設計、セットアップ・更新、canonical workflowと固定SHA Actionの接続、preflightと品質検証、Release／package公開の実装・復旧、製品と対応スキルの同時Release、既存CIのレビュー、CI結果の解析、適用済みCIの構成監査・証跡監査を行うときに使う。
+metadata:
+  repository: https://github.com/a3-suite/a3-ci-github
 ---
 
 # ci-github / SKILL

@@ -1,4 +1,5 @@
 import { DiagnosticError } from '../diagnostics/failure.mjs';
+import { isRequestId } from '../diagnostics/request-id';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -26,9 +27,13 @@ export const assetName = (input: unknown): string => {
   if (!/^[A-Za-z0-9][A-Za-z0-9._+-]{0,199}$/.test(value) || value === '.' || value === '..') fail('asset-name-invalid');
   return value;
 };
+export const relativePath = (input: unknown): string => {
+  const value = text(input, 'path-invalid');
+  if (value.includes('\\') || path.isAbsolute(value) || value.split('/').some((part) => !part || part === '.' || part === '..')) fail('path-invalid');
+  return value;
+};
 export const safePath = (root: string, input: unknown, directory = false): string => {
-  const relative = text(input, 'path-invalid');
-  if (relative.includes('\\') || path.isAbsolute(relative) || relative.split('/').some((part) => !part || part === '.' || part === '..')) fail('path-invalid');
+  const relative = relativePath(input);
   let current = path.resolve(root);
   if (fs.lstatSync(current).isSymbolicLink() || !fs.statSync(current).isDirectory()) fail('root-invalid');
   for (const part of relative.split('/')) {
@@ -93,7 +98,7 @@ const safeDiagnostic = (value: unknown): value is DiagnosticType => {
   if (typeof value.operation !== 'string' || typeof value.phase !== 'string' || typeof value['sanitized-reason'] !== 'string' || !diagnosticOperations.includes(value.operation) || !diagnosticPhases.includes(value.phase) || !diagnosticReasons.includes(value['sanitized-reason'])) return false;
   if (value.method !== undefined && (typeof value.method !== 'string' || !['GET', 'POST', 'PATCH'].includes(value.method))) return false;
   if (value['sanitized-endpoint'] !== undefined && (typeof value['sanitized-endpoint'] !== 'string' || value['sanitized-endpoint'] !== diagnosticEndpoint(value['sanitized-endpoint']))) return false;
-  if (value['request-id'] !== undefined && (typeof value['request-id'] !== 'string' || !/^(?:unavailable|[A-Za-z0-9:-]{1,100})$/.test(value['request-id']))) return false;
+  if (value['request-id'] !== undefined && !isRequestId(value['request-id'])) return false;
   if (value['http-status'] !== undefined && value['http-status'] !== 'unavailable' && (typeof value['http-status'] !== 'number' || !Number.isInteger(value['http-status']) || value['http-status'] < 100 || value['http-status'] > 599)) return false;
   if (value['exit-status'] !== undefined && value['exit-status'] !== 'unavailable' && (typeof value['exit-status'] !== 'number' || !Number.isInteger(value['exit-status']) || value['exit-status'] < 0 || value['exit-status'] > 2147483647)) return false;
   return value.signal === undefined || (typeof value.signal === 'string' && ['SIGTERM', 'SIGKILL', 'SIGINT', 'SIGABRT', 'SIGSEGV', 'unavailable'].includes(value.signal));

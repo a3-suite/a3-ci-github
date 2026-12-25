@@ -9,6 +9,11 @@ import zipfile
 from pathlib import Path, PurePosixPath
 
 FIXED_ZIP_TIMESTAMP = (1980, 1, 1, 0, 0, 0)
+CANDIDATE_RECORD_NAME = "installer-asset-candidate.json"
+VERIFICATION_RECORD_NAME = "installer-verification-evidence.json"
+EVIDENCE_RECORD_NAME = "installer-asset-evidence.json"
+SOURCE_SNAPSHOT_NAME = ".installer-source.zip"
+RUNTIME_VALUES_MARKER = "# __INSTALLER_RUNTIME_VALUES__"
 
 
 class AssemblyError(ValueError):
@@ -111,3 +116,130 @@ def _write_json(path: Path, payload: dict[str, object]) -> bytes:
 
 def _checksum_bytes(digest: str, filename: str) -> bytes:
     return f"{digest}  {filename}\n".encode("utf-8")
+
+
+def _write_source_snapshot(
+    output_dir: Path, snapshot: list[tuple[PurePosixPath, bytes, int]]
+) -> None:
+    with zipfile.ZipFile(output_dir / SOURCE_SNAPSHOT_NAME, mode="x") as archive:
+        for relative_path, payload, mode in snapshot:
+            archive.writestr(_zip_info(relative_path.as_posix(), mode), payload)
+
+
+def _read_source_snapshot(output_dir: Path) -> list[tuple[PurePosixPath, bytes, int]]:
+    _read_regular_file(output_dir / SOURCE_SNAPSHOT_NAME, "candidate source snapshot")
+    try:
+        with zipfile.ZipFile(output_dir / SOURCE_SNAPSHOT_NAME) as archive:
+            entries = archive.infolist()
+            names = [entry.filename for entry in entries]
+            if len(names) != len(set(names)):
+                raise AssemblyError("source snapshot contains duplicate entries")
+            if not entries:
+                raise AssemblyError("source snapshot is empty")
+            snapshot = []
+            for entry in sorted(entries, key=lambda item: item.filename):
+                relative_name = entry.filename
+                # ZipInfo.filename is truncated at NUL; orig_filename keeps the stored name.
+                if (
+                    entry.orig_filename != relative_name
+                    or stat.S_IFMT(entry.external_attr >> 16) not in {0, stat.S_IFREG}
+                    or entry.is_dir()
+                    or not PurePosixPath(relative_name).parts
+                    or PurePosixPath(relative_name).as_posix() != relative_name
+                    or PurePosixPath(relative_name).is_absolute()
+                    or ".." in PurePosixPath(relative_name).parts
+                ):
+                    raise AssemblyError("source snapshot contains an unsafe path")
+                mode = 0o755 if (entry.external_attr >> 16) & 0o111 else 0o644
+                snapshot.append(
+                    (PurePosixPath(relative_name), archive.read(entry), mode)
+                )
+    except (KeyError, zipfile.BadZipFile) as error:
+        raise AssemblyError(
+            "candidate source snapshot must be a readable ZIP"
+        ) from error
+    return snapshot
+
+
+def _embed_runtime_values(source: bytes, config: bytes, label: str) -> bytes:
+    marker = RUNTIME_VALUES_MARKER.encode()
+    if source.count(marker) != 1:
+        raise AssemblyError(f"{label} source must contain one runtime values marker")
+    return source.replace(marker, config.rstrip(b"\n"))
+
+
+def _require_new_output(output_dir: Path) -> None:
+    if output_dir.exists():
+        raise AssemblyError(f"output directory already exists: {output_dir}")
+    if not output_dir.parent.is_dir():
+        raise AssemblyError(
+            f"output parent directory does not exist: {output_dir.parent}"
+        )
+
+
+def _write_candidate_record(
+    output_dir: Path, asset_name: str, record: dict[str, object]
+) -> dict[str, str]:
+    """Bind the written candidate asset to its checksum file and record."""
+    asset_checksum = _sha256((output_dir / asset_name).read_bytes())
+    (output_dir / f"{asset_name}.sha256").write_bytes(
+        _checksum_bytes(asset_checksum, asset_name)
+    )
+    _write_json(
+        output_dir / CANDIDATE_RECORD_NAME,
+        {
+            **record,
+            "asset_checksum": f"sha256:{asset_checksum}",
+            "asset_name": asset_name,
+        },
+    )
+    return {
+        "asset": asset_name,
+        "asset_checksum": f"sha256:{asset_checksum}",
+        "candidate": CANDIDATE_RECORD_NAME,
+    }
+
+
+def _require_unfinalized_output(output_dir: Path) -> None:
+    if output_dir.is_symlink() or not output_dir.is_dir():
+        raise AssemblyError(
+            f"candidate output must be a non-symlink directory: {output_dir}"
+        )
+    final_paths = [
+        output_dir / VERIFICATION_RECORD_NAME,
+        output_dir / EVIDENCE_RECORD_NAME,
+        output_dir / f"{EVIDENCE_RECORD_NAME}.sha256",
+    ]
+    if any(path.exists() or path.is_symlink() for path in final_paths):
+        raise AssemblyError("final evidence output already exists")
+
+
+def _write_final_evidence(
+    output_dir: Path,
+    verification_bytes: bytes,
+    record: dict[str, object],
+    verification_result: dict[str, object],
+) -> dict[str, str]:
+    """Record the verification evidence and bind it to the candidate record."""
+    (output_dir / VERIFICATION_RECORD_NAME).write_bytes(verification_bytes)
+    evidence_bytes = _write_json(
+        output_dir / EVIDENCE_RECORD_NAME,
+        {
+            **record,
+            "verification_result": {
+                **verification_result,
+                "evidence_checksum": f"sha256:{_sha256(verification_bytes)}",
+                "evidence_file": VERIFICATION_RECORD_NAME,
+            },
+        },
+    )
+    evidence_checksum = _sha256(evidence_bytes)
+    (output_dir / f"{EVIDENCE_RECORD_NAME}.sha256").write_bytes(
+        _checksum_bytes(evidence_checksum, EVIDENCE_RECORD_NAME)
+    )
+    return {
+        "asset": str(record["asset_name"]),
+        "asset_checksum": str(record["asset_checksum"]),
+        "evidence": EVIDENCE_RECORD_NAME,
+        "evidence_checksum": f"sha256:{evidence_checksum}",
+    }

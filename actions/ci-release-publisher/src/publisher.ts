@@ -1,8 +1,9 @@
 import { FailureContext } from '../../../runtime/diagnostics/failure.mjs';
+import { publicRequestId } from '../../../runtime/diagnostics/request-id';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import { loadAssembly, observeBefore, observeReadback, observeAssets, verifyCreatedRelease, GithubReadOnlyClient, remoteId, repositoryEndpoint } from '../../../runtime/release-publication/observation';
+import { loadAssembly, observeBefore, observeReadback, observeAssets, verifyCreatedRelease, GithubReadOnlyClient, remoteId, repositoryEndpoint, transferTimeoutMs } from '../../../runtime/release-publication/observation';
 import type { ObservationOptionsType, ReadOnlyClientType } from '../../../runtime/release-publication/observation';
 import type { AssetType, ReleaseIdentityType, ReceiptType } from '../../../runtime/release-publication/schema';
 import { validateEvidence } from '../../../runtime/release-publication/schema';
@@ -111,27 +112,21 @@ export class GithubPublisherClient extends GithubReadOnlyClient implements Publi
   private async write(endpoint: string, method: 'POST' | 'PATCH', body: RequestInit['body'], binarySize?: number): Promise<unknown> {
     if (!/^\/repos\/[^/]+\/[^/]+\/releases(?:\/[1-9][0-9]*(?:\/assets\?name=[^&]+)?)?$/.test(endpoint)) fail('endpoint-invalid');
     const host = binarySize === undefined ? 'api.github.com' : 'uploads.github.com';
+    const operation = binarySize !== undefined ? 'asset-upload' : method === 'POST' ? 'release-create' : 'release-finalize';
+    const stateUnknown = (phase: 'request' | 'response', reason: string, answered?: Response): never => diagnosticFailure('remote-state-unknown', { operation, phase, method,
+      'sanitized-endpoint': endpoint.split('?')[0], 'http-status': answered?.status ?? 'unavailable', 'request-id': publicRequestId(answered?.headers.get('x-github-request-id')), 'sanitized-reason': reason });
     let response: Response;
     try {
-      response = await this.writeFetcher(`https://${host}${endpoint}`, { method, body, redirect: 'error', signal: AbortSignal.timeout(LIMITS.timeoutMs),
+      response = await this.writeFetcher(`https://${host}${endpoint}`, { method, body, redirect: 'error', signal: AbortSignal.timeout(binarySize === undefined ? LIMITS.timeoutMs : transferTimeoutMs(binarySize)),
         headers: { authorization: `Bearer ${this.writeToken}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28',
           'content-type': binarySize === undefined ? 'application/json' : 'application/octet-stream', ...(binarySize === undefined ? {} : { 'content-length': String(binarySize) }) },
         ...(binarySize === undefined ? {} : { duplex: 'half' }),
       });
     } catch {
-      return diagnosticFailure('remote-state-unknown', { operation: binarySize !== undefined ? 'asset-upload' : method === 'POST' ? 'release-create' : 'release-finalize', phase: 'request', method,
-        'sanitized-endpoint': endpoint.split('?')[0], 'http-status': 'unavailable', 'request-id': 'unavailable', 'sanitized-reason': 'provider-write-result-unknown' });
+      return stateUnknown('request', 'provider-write-result-unknown');
     }
-    if (response.status !== (method === 'POST' ? 201 : 200)) {
-      const requestId = response.headers.get('x-github-request-id') ?? '';
-      return diagnosticFailure('remote-state-unknown', { operation: binarySize !== undefined ? 'asset-upload' : method === 'POST' ? 'release-create' : 'release-finalize', phase: 'request', method,
-        'sanitized-endpoint': endpoint.split('?')[0], 'http-status': response.status, 'request-id': /^[A-Za-z0-9:-]{1,100}$/.test(requestId) ? requestId : 'unavailable', 'sanitized-reason': 'provider-write-failed' });
-    }
-    const unknownResult = (): never => {
-      const requestId = response.headers.get('x-github-request-id') ?? '';
-      return diagnosticFailure('remote-state-unknown', { operation: binarySize !== undefined ? 'asset-upload' : method === 'POST' ? 'release-create' : 'release-finalize', phase: 'response', method,
-        'sanitized-endpoint': endpoint.split('?')[0], 'http-status': response.status, 'request-id': /^[A-Za-z0-9:-]{1,100}$/.test(requestId) ? requestId : 'unavailable', 'sanitized-reason': 'provider-write-result-unknown' });
-    };
+    if (response.status !== (method === 'POST' ? 201 : 200)) return stateUnknown('request', 'provider-write-failed', response);
+    const unknownResult = (): never => stateUnknown('response', 'provider-write-result-unknown', response);
     if (!response.body) unknownResult();
     const chunks: Buffer[] = [];
     let size = 0;
