@@ -43,7 +43,7 @@
    - platform manifestを作成・変更・削除する際は、[OS・版の選定と廃止判断](references/workflow-version-policy.reference.md#os-version-selection)を適用してから実行設定を記述する。
    - trusted controlのplatform manifestを検証してGitHub-hosted runnerのmatrixへ変換し、各platformをmanifestで指定したnative OS runner上でbuildする。
    - platform manifestは`platforms`だけをroot fieldに持ち、各要素を`id`、`runner`、`target`だけで構成する。`id`と`target`は重複不可、`runner`はci-githubのplatform manifest契約が許可するGitHub-hosted runner labelに限定し、空集合、未知field、不正値はfail closedとする。
-   - canonical workflowはbuild adapterへ`language-profile`、platform manifest、toolchain、現在の`platform-id`、現在の`platform-target`、authority context、platform別output directoryの順で渡す。
+   - canonical workflowはbuild adapterの名前付き入力へ`language-profile`、platform manifest、toolchain、現在の`platform-id`、現在の`platform-target`、authority context、platform別output directoryを渡す。
    - asset名から製品名、version、OS、CPU architectureを識別できるようにする。
 5. build / validate job内で資材を検証する。
    - 期待するplatform集合、ファイル種別、実行可能性、version、空ファイルでないことを検証する。

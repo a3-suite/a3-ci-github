@@ -42,7 +42,7 @@
 5. project-local adapter を接続する。
    - 対象言語または ecosystem の具体スキルと project-local 契約に従い、metadata 検証、availability 観測、publish command、post-publish 観測を実装する。
    - adapter は provider 固有の失敗を安全停止へ写像し、秘密値を出力しない。
-   - 共通 interface は `references/ci-script-catalog.reference.md` に従う。
+   - 入出力、境界、停止条件は `references/ci-script-contracts.reference.yml` の `package-build-scripts`・`handoff-integrity-scripts`・`package-publication-scripts` に従う。
 6. 公開直前と公開後を検証する。
    - 公開直前に artifact、version、target identity の binding と非上書き条件を再検証する。
    - `absent` は非上書き条件の再検証後だけ publish へ進み、`complete-same` は成功として停止する。

@@ -41,7 +41,7 @@
 
 - **契約証拠**（`contract-evidence`）: language adapterと`.ci` entrypointの代表正常系、主要失敗、境界条件の実行結果を取得または再利用する。適用対象の`project-owned-ci-adapter`、`ci-workflow-sequence`、`ci-failure-diagnostics`の`stageChecks.execution-evidence`を照合し、欠落・期限切れ・失敗はpreflightや構成監査の成功で代替しない。
 - **補助証拠**（`supplemental-evidence`）: 局所分岐、再発防止、fixture／runtime互換性の検査が必要な場合だけ既存の結果を照合する。coverage率だけを理由に補助テストを追加せず、補助テストを契約保証の代替にしない。
-- **実行証拠**（`runtime-evidence`）: `appliesWhen`に該当する場合だけ、対象identityに結合できる既存の非公開実行証拠を優先して取得する。`quality-gate`はmerge gate checkの名前またはtriggerの意味を変える変更、`release-request`はtag preparation・request identity・handoff、`release-publication`と`asset-release-publication`は手動request・default branch caller・authority・source identity・候補artifact・checksum・不一致時停止、`package-publication`はversion planと非上書き条件を対象とする。実Release／Packageの作成、実公開run、公開済みassetの取得は監査の必須証拠にせず、公開後確認として別記する。新しいhosted実行は監査から独立した操作として、対象ownerの運用契約と明示的な実行承認に従う。
+- **実行証拠**（`runtime-evidence`）: `appliesWhen`に該当する場合だけ、対象identityに結合できる既存の非公開実行証拠を優先して取得する。`quality-gate`と`quality-gate-profiles`はmerge gate checkの名前またはtriggerの意味を変える変更、`release-request`はtag preparation・request identity・handoff、`release-publication`と`asset-release-publication`は手動request・default branch caller・authority・source identity・候補artifact・checksum・不一致時停止、`package-publication`はversion planと非上書き条件を対象とする。実Release／Packageの作成、実公開run、公開済みassetの取得は監査の必須証拠にせず、公開後確認として別記する。新しいhosted実行は監査から独立した操作として、対象ownerの運用契約と明示的な実行承認に従う。
 
 結果を再利用する場合は`evidenceApplicability`を適用し、構成監査の結果を実行証跡の結果へ流用しない。
 
@@ -50,4 +50,4 @@
 - `.ci/` の配置は `references/ci-runtime-boundary.reference.md` の「project が管理する CI 資材の配置」に従う。preflight runtimeや導入元スキルのpathを実行時資産に含めない。
 - 契約テストと補助テストは project の既存 `tests/` 規約へ置き、必要な場合だけ `tests/ci/` を使用する。
 - language skill は format、lint、test、build の具体的な検証を、project owner は adapter、project 固有設定、契約テスト、補助テストを所有する。
-- SDD を利用する project は、`quality-gate`（required checkやmerge判定に使う場合）、`release-request`、`release-publication`、`asset-release-publication`、`package-publication` の外部観測可能な境界を project の契約対象として宣言し、`.ci` 内部の分岐や helper はその実装または補助証拠として扱う。
+- SDD を利用する project は、`quality-gate`・`quality-gate-profiles`（required checkやmerge判定に使う場合）、`release-request`、`release-publication`、`asset-release-publication`、`package-publication` の外部観測可能な境界を project の契約対象として宣言し、`.ci` 内部の分岐や helper はその実装または補助証拠として扱う。

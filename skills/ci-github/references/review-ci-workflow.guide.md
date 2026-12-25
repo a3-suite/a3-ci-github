@@ -53,8 +53,8 @@
    - provider の再利用単位、runtime、toolchain、container、外部ツールに mutable な version selector や未解決 placeholder が残っていないか `references/workflow-version-policy.reference.md` に照らして確認する。
    - workflow の静的検証は `references/workflow-authoring-policy.reference.md` に従って確認する。
 8. スクリプトと成果物を確認する。
-   - script の実行前提は `references/ci-script-catalog.reference.md` の実行モードに従っているか確認する。
-   - 配布スクリプトの用途は `references/ci-script-catalog.reference.md` と一致しているか確認する。
+   - script の実行前提は `references/ci-script-catalog.reference.md` の「実行前提」に従っているか確認する。
+   - 配布スクリプトの用途は `assets/registry/ci-script-assets.yml` の `useCases` と `references/ci-script-use-cases.reference.yml` に、Action化された共通処理の用途は `assets/registry/ci-github-preset-assets.yml` の `actionization` の `workflows`・`providerMapping` に一致しているか確認する。
    - 日時・timezone 系テストが UTC runner と local timezone の差で変わらないか確認し、詳細なテスト原則は test スキルへ戻す。
    - ログ、レポート、アーティファクトが追跡対象と混在していないか確認する。
    - 各ジョブが `単位`・`実施`・`結果` の3列によるジョブサマリを必ず出力し、失敗・判定不能・未実施でも理由を追跡できるか確認する。失敗時も出力される終了処理があり、skip/cancelされたジョブは workflow runtime の実施状態として理由付きで記録する。条件または owner 契約により実行しないジョブは `対象外` として理由付きで記録し、実行すべきジョブの skip/cancel（`未実施`）と区別する。監査フェーズの status は、runtime の結果と証拠を `references/ci-audit-contract.reference.yml` の `statusClassification` へ渡して導出し、本ガイドでは分類条件を補完しない。
@@ -68,13 +68,14 @@
    - Release assets経路では、操作対象sourceを実行するbuild / validate jobに公開先への書込権限がなく、公開作成jobがrelease authority contextと操作対象source由来のhandoffを別入力として扱うか確認する。具体的な権限キーは`references/implement-release-asset-publication-workflow.guide.md`で確認する。
    - Release作成の直前にtagのcommitと検証済みsource SHAを再結合しているか確認する。
    - タグ注釈とRelease本文を別々の入力として追跡し、許否・一致条件と禁止されるCLI経路は`git.release-flow`および`references/release-asset-publication-contract.reference.yml`を参照して確認する。承認済み本文がauthorityからhandoffされ、公開作成jobの明示入力・CLI引数・保存後本文で同一内容として確認できることを証跡化する。GitHub の Release API と権限キーは `references/implement-release-asset-publication-workflow.guide.md` に従う。
-   - Release公開adapterのCLI境界が、引数個数と各引数の境界、query / projection、全ページ取得、終了状態、標準出力・標準エラー、出力cardinalityを一体で検証しているか、`references/ci-script-catalog.reference.md`と照合する。
+   - 標準経路では、Releaseへの書込みが `assets/registry/ci-github-preset-assets.yml` の固定SHA Action bindingから行われているか確認する。
+   - 標準外の経路をproject-owned adapterで公開する場合は、引数と出力を `references/release-publication-evidence.reference.yml` の `ownerWrite`、停止条件を `references/ci-script-contracts.reference.yml` の `release-publication-scripts`、全ページ取得、件数の扱い、provider操作の失敗診断を `references/release-asset-publication-contract.reference.yml` の `inventory`・`providerOperationFailure` と照合する。adapterがCLIを使う箇所では、引数の境界、query / projection、終了状態、標準出力・標準エラーを検証しているかも確認する。
    - package publication の解決済み公開入力、authority evidence、安全不変条件を `references/implement-package-publish-workflow.guide.md` に照らして確認する。
    - Release assets publication の解決済み公開入力、authority evidence、安全不変条件を `references/implement-release-asset-publication-workflow.guide.md` に照らして確認する。
    - request、trusted CI control、publish source の境界を `references/runner-trust-policy.reference.md` に照らして確認する。
    - package registry への書込権限を持つjobが操作対象sourceをcheckoutせず、source dependencyやsource由来scriptを実行せず、無書込権限jobから渡された検証済みhandoffだけを登録するか確認する。具体的な権限キーは`references/implement-package-publish-workflow.guide.md`と`assets/registry/ci-github-preset-assets.yml`で確認する。
    - version plan、channel alias、target identity がowner契約で解決され、CIが許可済みplanの具体化を越えてmanifestやartifact種別から生成規則を導出していないか確認する。
-   - project-local adapter の build、validate、publish、observe 境界が `references/ci-script-catalog.reference.md` と一致するか確認する。
+   - project-local adapter の build、validate、publish、observe 境界が `references/ci-script-contracts.reference.yml` の `package-build-scripts`・`handoff-integrity-scripts`・`package-publication-scripts` と一致するか確認する。
    - availability観測不能を不存在として扱わず、公開先ownerの非上書き契約に従ってfail closedするか確認する。
    - credential の分類、保存、注入、ログ秘匿を secret-management スキルと対象プロジェクトの契約に照らして確認する。
    - package publication の partial publish を扱う場合は`references/package-publish-recovery-state.reference.yml`のstateとfail-closed委譲境界を確認する。

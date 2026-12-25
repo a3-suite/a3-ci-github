@@ -61,7 +61,7 @@ CIプリセットの内部段階（`references/ci-preset-contracts.reference.yml
    - workflow asset の branch、runner、required check、docs-only pattern、パッケージマネージャの実行方法、Action SHA、runtime version は、provider と project の正本に合わせて確定する。
    - workflow の静的検証は `references/workflow-authoring-policy.reference.md` に従う。
 8. スクリプトと成果物の扱いを決める。
-   - 配布スクリプトの一覧は `references/ci-script-catalog.reference.md` を参照する。
+   - 配布スクリプトの一覧は `assets/registry/ci-script-assets.yml`、Action化された共通処理の一覧は `assets/registry/ci-github-preset-assets.yml` の `actionization` を参照する。
    - 実行環境とツールのバージョンを、`references/workflow-version-policy.reference.md` に従って workflow に明示する。
    - 日時・timezone 系テストは test スキルの原則に従い、runner の暗黙 timezone に依存しないことを確認する。
    - 依存ロックの有無を前提に、インストール手順を固定する。

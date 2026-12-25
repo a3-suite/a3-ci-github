@@ -5,17 +5,17 @@ definition:
 useCases:
   - id: change-scope
     purpose: 変更範囲を分類し、不要な quality 処理を抑制する。
-    workflows: [quality-gate]
+    workflows: [quality-gate, quality-gate-profiles]
     contract: quality-scripts
     owner: reusable-asset-and-project-config
   - id: quality-execution
     purpose: language profile の format、lint、test、security、structure を実行する。
-    workflows: [quality-gate, release-publication, asset-release-publication]
+    workflows: [quality-gate, quality-gate-profiles, release-publication, asset-release-publication]
     contract: quality-scripts
     owner: language-and-project-adapter
   - id: quality-summary
     purpose: 実施、結果、未実施、判定不能を共通 summary へ集約する。
-    workflows: [quality-gate, release-publication, asset-release-publication]
+    workflows: [quality-gate, quality-gate-profiles, release-publication, asset-release-publication]
     contract: quality-scripts
     owner: reusable-asset-and-provider-adapter
   - id: request-handoff

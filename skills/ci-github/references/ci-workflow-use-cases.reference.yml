@@ -59,7 +59,7 @@ invariants:
 internalStageIdSource: ci.preset-contracts
 internalStages:
   - id: source-gate
-    presets: [quality-gate, release-publication]
+    presets: [quality-gate, quality-gate-profiles, release-publication]
     reason: build / publish の authority と分離した検証段階だから。
   - id: quality
     presets: [release-publication, asset-release-publication]
@@ -144,6 +144,8 @@ exceptions:
 selectionRules:
   - id: select-existing-preset
     rule: 変更検証、Release 要求、Release 公開、package 公開は既存の標準 preset を選び、change/integration/scheduled と manual/tag は mode または trigger adapter として指定する。
+  - id: select-multiple-language-profiles
+    rule: 複数の language profile を検証する場合は、normalUseCases の quality-gate の代わりに quality-gate-profiles を選ぶ。用途と executionMode は変えず、両者を併用しない。
   - id: extend-with-adapter
     rule: 品質、build、package、security、E2E、benchmark の具体処理だけが異なる場合は既存 preset の用途別 adapter または project-owned adapter へ委譲する。
   - id: platform-quality-extension
