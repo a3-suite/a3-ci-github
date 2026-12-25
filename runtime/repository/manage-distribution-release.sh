@@ -198,6 +198,9 @@ if [[ "$operation" == readback ]]; then
   [[ "$observed_draft" == false ]] || fail "readback requires a published Release"
 fi
 
+ci_failure_last_confirmed=$ci_failure_stage
+ci_failure_stage=temporary-preparation
+ci_failure_field=owned-temporary-root
 temporary_root="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/a3-ci-github-release.XXXXXX")"
 cleanup() {
   local status=$? cleanup_status=0

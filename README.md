@@ -65,7 +65,7 @@ uses: a3-suite/a3-ci-github/actions/<action-name>@<40-char-commit-sha>
 
 導入済み CI の更新は、新しい Release で取得から適用までを同じ手順で行います。管理外の差分は上書きせず、`conflict` として停止します。
 
-適用を取り消す場合は、[配布ガイドの rollback](skills/ci-github/references/deploy-ci-assets.guide.md#適用後) で直前の apply が変更した caller と companion を変更前へ戻します。取得した旧 distribution の削除は、同ガイドの[更新と削除](skills/ci-github/references/deploy-ci-assets.guide.md#更新と削除)に従います。
+適用を取り消す場合は、[配布ガイドの rollback](skills/ci-github/references/deploy-ci-assets.guide.md#rollback) で直前の apply が変更した caller と companion を変更前へ戻します。取得した旧 distribution の削除は、同ガイドの[更新と削除](skills/ci-github/references/deploy-ci-assets.guide.md#更新と削除)に従います。CI 資材の利用をやめる場合は、同ガイドの[導入済み資材の撤去](skills/ci-github/references/deploy-ci-assets.guide.md#導入済み資材の撤去)に従います。
 
 ## 製品と対応スキルの同時Release
 

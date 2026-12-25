@@ -251,9 +251,9 @@ const scenario = (name) => {
 const diagnosticRecords = (result) => result.stderr.split('\n').filter(line => line.startsWith('ci-failure-diagnostic:'))
   .map(line => JSON.parse(line.slice('ci-failure-diagnostic:'.length)));
 const failedPublications = [
-  ['snapshot', { GH_FAIL_ENDPOINT: '@tsv' }],
-  ['upload', { GH_FAIL_OPERATION: 'release upload' }],
-  ['readback', { GH_FAIL_ENDPOINT: '/releases/assets/' }],
+  ['snapshot', { GH_FAIL_ENDPOINT: '@tsv' }, 'asset-snapshot'],
+  ['upload', { GH_FAIL_OPERATION: 'release upload' }, 'asset-upload'],
+  ['readback', { GH_FAIL_ENDPOINT: '/releases/assets/' }, 'asset-readback'],
 ];
 
 describe("contract.ci-selective-distribution.publication", () => {
@@ -269,14 +269,15 @@ describe("contract.ci-selective-distribution.publication", () => {
       const changedAsset = run('publish');
       writeFileSync(skillsZip, skillsBytes);
       const rejections = [
-        ['unapproved notes', unapprovedNotes, /approved release notes are required/],
-        ['changed asset', changedAsset, /computed checksum did NOT match/],
-        ['tag observation failure', run('publish', { GH_FAIL_ENDPOINT: '/git/ref/tags/' }), /API observation failed/],
-        ['changed remote tag', run('publish', { REMOTE_TAG_OBJECT: 'c'.repeat(40) }), /tag object changed/],
+        ['unapproved notes', unapprovedNotes, /approved release notes are required/, 'input-validation'],
+        ['changed asset', changedAsset, /computed checksum did NOT match/, 'input-validation'],
+        ['tag observation failure', run('publish', { GH_FAIL_ENDPOINT: '/git/ref/tags/' }), /API observation failed/, 'tag-observation'],
+        ['changed remote tag', run('publish', { REMOTE_TAG_OBJECT: 'c'.repeat(40) }), /tag object changed/, 'tag-observation'],
       ];
-      for (const [label, result, message] of rejections) {
+      for (const [label, result, message, stage] of rejections) {
         expect(result.status, label).toBe(1);
         expect(result.stderr, label).toMatch(message);
+        expect(diagnosticRecords(result).at(-1).classification.stage, label).toBe(stage);
       }
       expect(createCount(stateRoot)).toBe(0);
     });
@@ -291,6 +292,7 @@ describe("contract.ci-selective-distribution.publication", () => {
       const wrongNotes = run('publish', { APPROVED_RELEASE_NOTES: 'different' });
       expect(wrongNotes.status).toBe(1);
       expect(wrongNotes.stderr).toMatch(/body differs from approved notes/);
+      expect(diagnosticRecords(wrongNotes).at(-1).classification.stage).toBe('release-observation');
       expect(createCount(stateRoot)).toBe(createsBefore);
       expect(uploadCount(stateRoot)).toBe(uploadsBefore);
       expect(readFileSync(path.join(stateRoot, 'publications'), 'utf8').trim()).toBe('published');
@@ -300,11 +302,12 @@ describe("contract.ci-selective-distribution.publication", () => {
     // contract_id: contract.ci-selective-distribution.publication
     // flow_id: repository-selective-distribution-release
     test('publication failing before finalize leaves the Release a draft that is not published', () => {
-      for (const [name, failureEnv] of failedPublications) {
+      for (const [name, failureEnv, stage] of failedPublications) {
         const { stateRoot, run } = scenario(`failed-before-finalize-${name}`);
         const failed = run('publish', failureEnv);
         expect(failed.status, name).toBeGreaterThan(0);
         expect(diagnosticRecords(failed).at(-1), name).toMatchObject({
+          classification: { stage },
           'execution-state': { exit: failed.status },
         });
         expect(readFileSync(path.join(stateRoot, 'draft'), 'utf8'), name).toBe('true');
@@ -440,6 +443,12 @@ describe("contract.ci-selective-distribution.publication", () => {
       expect(readback.status, readback.stderr).toBe(0);
       expect(readback.stdout).toMatch(/"operation":"readback"/);
       expect(readback.stdout).toMatch(/"readbackStatus":"verified"/);
+
+      const noTemporaryRoot = run('readback', { RUNNER_TEMP: path.join(stateRoot, 'missing') });
+      expect(noTemporaryRoot.status).not.toBe(0);
+      expect(diagnosticRecords(noTemporaryRoot).at(-1)).toMatchObject({
+        classification: { stage: 'temporary-preparation' }, 'execution-state': { lastConfirmed: 'release-observation' },
+      });
 
       writeFileSync(path.join(stateRoot, 'body'), 'approved\n');
       const extraLf = run('readback');

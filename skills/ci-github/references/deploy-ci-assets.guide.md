@@ -172,3 +172,20 @@ rollbackはそのtransactionが変更したcallerとcompanionを変更前状態�
 新revisionは別の`distributions/{distribution-full-commit-sha}`へ取得し、planから再適用する。新revisionのlock、lint、preflight、consumer契約テストが成功するまで旧revisionを保持する。
 
 旧distributionは、現行lock、rollback対象、実行中transactionから未参照であることを確認した後、別の明示pruneとして扱う。判断不能なら削除しない。Agent Skillは`project-skill-deploy`のdry-runと明示pruneへ委譲する。
+
+### 導入済み資材の撤去
+
+CI資材の利用をやめる場合は、asset lockを基準に手動で撤去する。撤去用のCLI操作はない。直前のapplyだけを戻す場合は「Rollback」に従う。
+
+1. `{project-root}/.ci/ci-assets.lock.json`の`assets`にある全資材について、現在のSHA-256を`appliedSha256`と照合する。lockがない、または読み取れない場合は、対象を推測せず停止する。一致しない資材は独自の変更を含むため、ownerが扱いを決めるまで先へ進まない。
+2. やめるpresetのworkflowを撤去対象として選ぶ。presetとworkflowの対応は、preset registryの`presets`にある`workflowAssets`と`optionalWorkflowAssets`を参照する。残すpresetも使うworkflowは選ばない。project所有として使い続けるworkflowは、同じpathでは配布資材として再び検出されるため、別の移動先を決める。ReleaseとPackageの公開workflowは、入口検証が所定のpathを要求するため移動できない。
+3. 撤去・移動する正確なpathと、実行されなくなる検査・公開を示し、運用者の承認を得る。lockの全資材とasset lockがcommit済みで、失敗時にこの撤去だけを戻せることを確認する。撤去するworkflowのcheckがrequired checkに登録されている場合は、repository設定のownerが先に登録を外すか置き換える。残すと、報告されないcheckを待ち続けてmergeできなくなる。
+4. 承認されたworkflowの撤去と移動を行い、lockに載るworkflowが残るかどうかに応じてasset lockを扱う。
+   - 残る場合は、「適用後」の手順でasset lockを再生成し、やめるpresetのworkflowが新しいlockにないことを確認する。
+   - 残らない場合は、asset lockも同じ変更で撤去する。project所有のworkflowがtrusted CI assetsを使う場合は、lockだけを失うと停止するため、先にその依存をなくす。条件は`references/runner-trust-policy.reference.md`の「trusted CI assets bootstrap」に従う。
+5. 撤去前のlockにあり、再生成後のlockにない（lockを撤去した場合はすべての）資材のうち、残っているものを確認する。`.ci/provider-action-pins.yml`は、手順3の承認に加えて撤去する。それ以外の資材は、参照元がないことを確認してownerが扱いを決める。
+6. 残るworkflowが撤去したpathを参照していないことを確認し、「適用後」の検査のうち残る構成に当たるものを実行する。
+
+手順4以降で停止または失敗した場合は、この撤去だけを戻し、先に変更したrequired checkの扱いをrepository設定のownerが確認する。
+
+project所有のadapterと設定、Variables、Secrets、GitHubの設定、公開済みのReleaseとpackageは、この撤去に含めない。`{project-root}/.a3-skills/ci-github/`の取得済みdistributionは、撤去の完了を確認した後、上記の旧distributionと同じ条件で別にpruneする。

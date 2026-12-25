@@ -51,6 +51,7 @@ test_maps:
           - invalid-platform-manifest-has-no-output
           - invalid-selection-has-no-quality-matrix
           - invalid-selection-has-no-expected-platforms
+          - diagnostic-failure-stage-outputs
       - path: actions/ci-platform-matrix/tests/entrypoint.test.ts
         symbol: dist entrypoint > entrypoint fails without any outputs for invalid selection
         partition: runtime-context.quality-platform-selection-invalid
@@ -59,14 +60,15 @@ test_maps:
           - invalid-platform-manifest-has-no-output
           - invalid-selection-has-no-quality-matrix
           - invalid-selection-has-no-expected-platforms
+          - diagnostic-failure-stage-outputs
       - path: tests/action-failure-diagnostics.test.mjs
         symbol: ci-platform-matrix failure boundary > source retains actionable input failure without private input values
-        partition: runtime-context.failure-diagnostic-required
+        partition: runtime-context.platform-manifest-invalid
         guarantees:
           - diagnostic-failure-stage-outputs
       - path: tests/action-failure-diagnostics.test.mjs
         symbol: ci-platform-matrix failure boundary > dist retains actionable input failure without private input values
-        partition: runtime-context.failure-diagnostic-required
+        partition: runtime-context.platform-manifest-invalid
         guarantees:
           - diagnostic-failure-stage-outputs
       - path: actions/ci-platform-matrix/tests/entrypoint.test.ts
