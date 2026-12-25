@@ -87,15 +87,15 @@ jobs:
           CONTROL_SHA: ${{ github.workflow_sha }}
         run: test "$(git rev-parse HEAD)" = "$CONTROL_SHA"
       - name: Provision fixed jq
-        uses: a3-suite/a3-ci-github/actions/ci-jq-provisioner@134cbeae7ee750d064a7c6390c412749d6c71d1a
+        uses: a3-suite/a3-ci-github/actions/ci-jq-provisioner@6bedd47011322e8d5fa11a949dbd31cf93459586
         with:
           jq-version: ${{ env.CI_JQ_VERSION }}
       - name: Provision fixed gh
-        uses: a3-suite/a3-ci-github/actions/ci-gh-provisioner@134cbeae7ee750d064a7c6390c412749d6c71d1a
+        uses: a3-suite/a3-ci-github/actions/ci-gh-provisioner@6bedd47011322e8d5fa11a949dbd31cf93459586
         with:
           gh-version: ${{ env.CI_GH_VERSION }}
       - name: Verify fixed GitHub tools
-        uses: a3-suite/a3-ci-github/actions/ci-github-toolchain-verifier@134cbeae7ee750d064a7c6390c412749d6c71d1a
+        uses: a3-suite/a3-ci-github/actions/ci-github-toolchain-verifier@6bedd47011322e8d5fa11a949dbd31cf93459586
         with:
           mode: gh-jq
           gh-version: ${{ env.CI_GH_VERSION }}
@@ -108,7 +108,7 @@ jobs:
           github-token: ${{ github.token }}
           run-id: ${{ inputs.package_handoff_run_id }}
       - name: Validate package handoff integrity
-        uses: a3-suite/a3-ci-github/actions/ci-handoff-integrity@134cbeae7ee750d064a7c6390c412749d6c71d1a
+        uses: a3-suite/a3-ci-github/actions/ci-handoff-integrity@6bedd47011322e8d5fa11a949dbd31cf93459586
         with:
           handoff-root: package-handoff
           descriptor: handoff.json
@@ -134,7 +134,7 @@ jobs:
       contents: read
     steps:
       - name: Write workflow summary
-        uses: a3-suite/a3-ci-github/actions/ci-quality-summary@134cbeae7ee750d064a7c6390c412749d6c71d1a
+        uses: a3-suite/a3-ci-github/actions/ci-quality-summary@6bedd47011322e8d5fa11a949dbd31cf93459586
         with:
           summary-json: >-
             {"jobs":[{"unit":"publish","execution":"registry remote readback","rawResult":"${{ needs.publish.result }}","applicable":true,"reason":"publish job result: ${{ needs.publish.result }}"}]}

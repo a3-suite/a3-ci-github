@@ -93,7 +93,7 @@ actionization:
     contract: action.yml
     repository: a3-suite/a3-ci-github
     releaseTag: v0.14.0
-    exactRef: "134cbeae7ee750d064a7c6390c412749d6c71d1a"
+    exactRef: "6bedd47011322e8d5fa11a949dbd31cf93459586"
     runtimeDependencyInCopiedProject: false
   availabilityGate:
     status: available
