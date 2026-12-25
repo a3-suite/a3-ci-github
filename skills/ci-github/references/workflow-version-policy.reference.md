@@ -2,15 +2,6 @@
 
 > この文書は GitHub Actions provider profile である。一般的なCIの責務は `ci` スキル、GitHub固有の版指定と解決条件は本ポリシー、製品の版運用は git-branch-strategy スキルが所有する。
 
-## 理解できること
-- workflow が使用する Action、runner/host、runtime、toolchain、container、外部ツールの版指定
-- mutable な version alias を避け、実行入力を追跡可能にする不変条件
-- 版の更新、例外、検証結果を扱う境界
-
-## 目的
-- workflow runtime の入力が意図せず更新されることを防ぎ、再現性と変更の追跡可能性を保つ。
-- Action の commit、runner の OS、言語 runtime、依存解決、外部資材の版指定を同じ基準で確認する。
-
 ## 所有境界
 - 本ポリシーは、workflow runtime に渡す実行環境・ツールの版表現と固定条件を扱う。
 - ブランチ、tag、artifact の version channel、publish trigger は git-branch-strategy スキルの正本 DSL に従い、本ポリシーで再定義しない。
@@ -108,20 +99,3 @@ platform manifestの新規作成、OS/CPU・runner・toolchainの追加・変更
 - version、commit、digest、runner image の identity が workflow または設定に未指定・不正・mutable の場合は、観測した対象契約違反を `references/ci-audit-contract.reference.yml` の `statusClassification` へ渡し、workflow の追加・更新・publish を進めない。
 - 必須 identity の観測結果と監査statusは同契約の `statusClassification` と `result` に従い、監査または適合のsuccessを確定できない場合は workflow の追加・更新・publish を進めない。
 - `actionlint` の成功だけでは version の固定、upstream identity、runner image の実体、外部設定の適用を証明できない。静的検証と運用証跡を分けて報告する。
-
-## 確認項目
-- [ ] すべての外部 `uses:` が full commit SHA へ固定されている。
-- [ ] provider Action の実行参照が registry の承認 pin（`pinnedVersion`、`commitSha`、`runtime`）と一致している。
-- [ ] a3 管理 Action は採用Releaseのpublication契約に従い、公開対象とregistryのexactRefの対応を確認している。
-- [ ] third-party Action は upstream の exact release tag、target commit、実行参照の SHA の一致を確認している。
-- [ ] `runs-on` が versioned label または immutable self-hosted image の証跡へ結び付いている。
-- [ ] runtime、toolchain、package manager、依存解決、container、外部資材の版が明示されている。
-- [ ] `latest`、未指定の既定値、任意入力由来の selector、未解決 placeholder が実行 workflow に残っていない。
-- [ ] digest、checksum、署名、lockfile など、対象に応じた identity 検証がある。
-- [ ] version の変更理由、upstream 根拠、検証結果、更新 owner を追跡できる。
-- [ ] version の証拠と runner trust、権限、trigger、publish authority の証拠を混同していない。
-
-## 関連
-- `references/design-ci-workflow.guide.md`
-- `references/workflow-authoring-policy.reference.md`
-- `references/runner-trust-policy.reference.md`

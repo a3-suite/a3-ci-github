@@ -167,7 +167,6 @@ ownershipBoundary:
   projectOwner: metadata、availability、credential route、publish command、trusted control
   providerSkill: 本 reference の script ユースケースと処理契約、および選択した provider の output、summary、artifact、権限、trigger の写像
   inventory: ci-script-assets が共通 asset の ID、kind、status、scope、owner、entrypoint、copyability を所有し、provider 固有 asset は選択した provider registry が所有する。
-  catalog: ci-script-catalog が asset の使用方法、実行例、配置手順を所有する。catalog は inventory の機械情報を再定義しない。
 providerBoundary:
   providerNeutral: true
   forbidden: provider 固有の trigger、job、uses、permissions 構文

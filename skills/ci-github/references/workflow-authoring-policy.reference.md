@@ -2,11 +2,6 @@
 
 > この文書は GitHub Actions provider profile である。provider-neutral な workflow 責務は `ci` スキルに従い、GitHub 固有の配置と静的検証を本スキルへ写像する。
 
-## 理解できること
-- workflow の命名、実装境界、静的検証
-- workflow に残す処理と外部化する処理の境界
-- 事前確認の採否と、provider 操作の失敗の扱い
-
 ## 命名
 - workflow file は `.github/workflows/` 配下の `lower-kebab-case.yml` とする。
 - file名は`<workflow-stem>[-<trust-boundary>].yml`とする。用途別 preset の stem と trigger adapter の命名は、`references/preset-catalog.reference.md` に従う。
@@ -66,9 +61,3 @@ actionlint {project-root}/.github/workflows/ci.yml
 - actionlint の project 固有設定（診断抑止など）は `.github/actionlint.yaml` に置き、ci-github の静的検証フェーズが owner となる project-owned content とする。registry の `provider.staticValidation[].configPaths` に宣言し、preflight はその path を認識して未分類候補にしない（内容は検証しない）。設定は任意で、内容の正本化・固定はしない。
 - actionlint 設定の診断抑止は tool version に依存して陳腐化し得るため、内容の保守は project の責務とし、ci-github は owner と配置だけを管理する。
 - `actionlint` は構文、式、context参照の検証であり、trust、権限、trigger、publish安全性の保証には使わない。
-
-## 関連
-- `references/design-ci-workflow.guide.md`
-- `references/review-ci-workflow.guide.md`
-- `references/runner-trust-policy.reference.md`
-- `references/workflow-version-policy.reference.md`
