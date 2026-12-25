@@ -74,6 +74,18 @@ export function repositorySnapshot(root, staged = false) {
   if (approved.size !== entries.length || entries.some((entry) => !FULL_SHA.test(entry.commitSha))) throw new DiagnosticError('provider-pin-registry-invalid: Invalid provider pin registry', { diagnostics: { field: 'provider-pin-registry', expected: 'unique-full-sha-pins', observed: 'invalid' } });
   const canonicalTargets = paths.filter((relative) => /^workflows\/.+\.ya?ml$/.test(relative));
   const targets = [...providerTargets, ...canonicalTargets];
+  if (staged) {
+    // One call for every target, because a call per file spends most of the staged validation time starting git.
+    const batch = execFileSync('git', ['cat-file', '--batch'], { cwd: root, input: targets.map((relative) => `${before}:${relative}\n`).join(''), maxBuffer: 16 * 1024 * 1024 });
+    let offset = 0;
+    for (const relative of targets) {
+      const start = batch.indexOf('\n', offset) + 1;
+      const size = Number(/ blob (\d+)$/.exec(batch.toString('utf8', offset, start - 1))?.[1]);
+      if (!Number.isInteger(size)) throw new DiagnosticError(`provider-target-unreadable: ${relative}`, { diagnostics: { field: 'provider-target', expected: 'regular-blob', observed: 'unreadable', path: relative } });
+      contents.set(relative, batch.toString('utf8', start, start + size));
+      offset = start + size + 1;
+    }
+  }
   return { read, registry: value, approved, targets, providerTargets, before, assertUnchanged: () => {
     if (staged && git('write-tree') !== before) throw new DiagnosticError('provider-snapshot-changed: Staged snapshot changed during provider validation', { diagnostics: { field: 'staged-snapshot', expected: 'unchanged', observed: 'changed' } });
     if (!staged && [...contents].some(([relative, content]) => rawRead(relative) !== content)) throw new DiagnosticError('provider-snapshot-changed: Worktree snapshot changed during provider validation', { diagnostics: { field: 'worktree-snapshot', expected: 'unchanged', observed: 'changed' } });

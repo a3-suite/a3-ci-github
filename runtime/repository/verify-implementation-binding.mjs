@@ -29,15 +29,19 @@ export function verifyImplementationBinding(root, binding, actionPaths, { source
   if (git('cat-file', '-t', sourceRevision) !== 'commit') throw new DiagnosticError('implementation-binding-commit-required', { diagnostics: { field: 'implementation-binding', expected: 'commit-objects', observed: 'missing-or-not-commit' } });
   const version = git('show', `${sourceTree}:VERSION`);
   if (binding.releaseTag !== `v${version}` || git('show', `${binding.exactRef}:VERSION`) !== version) throw new DiagnosticError('implementation-binding-version-mismatch', { diagnostics: { field: 'VERSION', expected: 'release-tag-version', observed: 'differs' } });
-  // A blob id omits the mode, so compare each entry's mode, type and id as its parent tree records them.
-  const entryAt = (ref, relative) => git('ls-tree', '--format=%(objectmode) %(objecttype) %(objectname)', ref, '--', `:(literal)${relative}`) || 'missing';
   const runtimeEntries = (ref) => git('ls-tree', '--name-only', `${ref}:runtime`).split('\n').filter(Boolean).map((name) => `runtime/${name}`);
   const runtimePaths = [...runtimeEntries(binding.exactRef), ...runtimeEntries(sourceTree)].filter((relative) => !isProviderMaintenance(relative));
   const paths = [...new Set([...actionPaths, ...runtimePaths])].sort();
+  if (paths.some((relative) => !/^(actions\/[a-z0-9-]+|runtime\/[^/]+)$/.test(relative))) throw new DiagnosticError('implementation-binding-path-invalid', { diagnostics: { field: 'execution-closure-path', expected: 'actions-or-runtime', observed: 'invalid' } });
+  // A blob id omits the mode, so compare each entry's mode, type and id as its parent tree records them.
+  // One call per revision, because a call per entry spends most of the validation time starting git.
+  const entriesOf = (ref) => new Map(git('ls-tree', '-z', ref, '--', ...paths.map((relative) => `:(literal)${relative}`))
+    .split('\0').filter(Boolean).map((line) => line.split('\t').reverse()));
+  const implementationEntries = entriesOf(binding.exactRef);
+  const sourceEntries = entriesOf(sourceTree);
   const checkedObjects = paths.map((relative) => {
-    if (!/^(actions\/[a-z0-9-]+|runtime\/[^/]+)$/.test(relative)) throw new DiagnosticError('implementation-binding-path-invalid', { diagnostics: { field: 'execution-closure-path', expected: 'actions-or-runtime', observed: 'invalid' } });
-    const implementationEntry = entryAt(binding.exactRef, relative);
-    const sourceEntry = entryAt(sourceTree, relative);
+    const implementationEntry = implementationEntries.get(relative) ?? 'missing';
+    const sourceEntry = sourceEntries.get(relative) ?? 'missing';
     const implementationObject = implementationEntry.split(' ').at(-1);
     const sourceObject = sourceEntry.split(' ').at(-1);
     if (implementationEntry === 'missing' || implementationEntry !== sourceEntry
